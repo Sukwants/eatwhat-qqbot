@@ -14,6 +14,7 @@ export function startBot(bot: Bot, options?: GatewayOptions) {
   const cleanup = setInterval(() => bot.store.prune(), 600000);
 
   return function stop() {
+    inbox.stop();
     clearInterval(poller);
     clearInterval(cleanup);
     gateway.stop();

@@ -5,6 +5,63 @@ import { card } from '../src/rooms.ts';
 import { Site } from '../src/site.ts';
 import { config, fixture, sampleRoom, accessToken, expiry } from './fixture.ts';
 
+test('吃什么支持无 @ 群消息，忽略普通聊天、无 @ 命令、机器人和私聊', () => {
+  const event = {
+    op: 0,
+    t: 'GROUP_AT_MESSAGE_CREATE',
+    d: {
+      id: 'm',
+      group_openid: 'g',
+      author: { member_openid: 'a', user_openid: 'b' },
+      content: ' 吃什么 ',
+    },
+  };
+  assert.equal(parseMessage(event)?.text, '吃什么');
+  assert.equal(parseMessage({ ...event, t: 'C2C_MESSAGE_CREATE' }), undefined);
+  event.t = 'GROUP_MESSAGE_CREATE';
+  assert.equal(parseMessage(event)?.group, 'g');
+  assert.equal(parseMessage(event)?.user, 'a');
+  assert.ok(!parseMessage({ ...event, d: { ...event.d, author: { member_openid: 'a', bot: true } } }));
+  event.d.content = '/room';
+  assert.equal(parseMessage(event), undefined);
+  event.d.content = '今天吃什么';
+  assert.equal(parseMessage(event), undefined);
+});
+
+test('吃什么按群串行建房，重复查看，其他成员加入并就绪', async () => {
+  const f = fixture();
+  assert.match((await f.group('吃什么')).text, /授权/);
+  assert.equal(f.siteCalls.length, 0);
+  await f.bind();
+  await Promise.all([f.group('吃什么'), f.group('吃什么')]);
+  assert.deepEqual(
+    f.siteCalls.slice(-2).map((c) => c.path),
+    ['/rooms', '/rooms/AB23'],
+  );
+  assert.equal(f.room.viewer.ready, false);
+  f.room.viewer = { canManage: false, joined: false, ready: false };
+  await f.group('吃什么');
+  assert.equal(f.siteCalls.at(-1)?.path, '/rooms/AB23/join');
+  assert.deepEqual(f.siteCalls.at(-1)?.body, { ready: true, version: 1 });
+  await f.say('吃什么', { group: 'g2' });
+  assert.equal(f.siteCalls.at(-1)?.path, '/rooms');
+});
+
+test('群内分享不切换，显式新建绑定，关闭后再开房', async () => {
+  const f = fixture();
+  await f.bind();
+  await f.group('/room AB23');
+  await f.group('吃什么');
+  assert.equal(f.siteCalls.at(-1)?.path, '/rooms');
+  await f.group('/room');
+  assert.equal(f.siteCalls.at(-1)?.path, '/rooms');
+  await f.group('吃什么');
+  assert.equal(f.siteCalls.at(-1)?.path, '/rooms/AB23');
+  f.room.status = 'closed';
+  await f.group('吃什么');
+  assert.equal(f.siteCalls.at(-1)?.path, '/rooms');
+});
+
 test('群聊不生成登录链接，授权只能消费一次，解绑后重放无效', async () => {
   const f = fixture();
   assert.match((await f.group('/login')).text, /仅限私聊/);
@@ -45,7 +102,8 @@ test('缺少 union_openid 时必须通过 QQ 群消息原作者验证，群间�
 test('建房与宣传完全相同，按钮在单聊自动发送、群聊填入，纯文本保留命令', async () => {
   const f = fixture();
   await f.bind();
-  const reply = await f.group('/room');
+  const { groupRoom, ...reply } = await f.group('/room');
+  assert.equal(groupRoom, 'created');
   assert.deepEqual(reply, await f.say('/room ab23'));
   assert.deepEqual(reply, await f.say('/RoOm ab23'));
   assert.match(reply.text, /候选 26\/60/);

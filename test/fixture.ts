@@ -67,7 +67,8 @@ export function fixture() {
     if (url.startsWith('https://api.bot.qq.com/v2/')) {
       assert.equal(headers.get('authorization'), 'QQBot qq-test');
       sent.push({ url, body });
-      if (body.msg_seq === 2 && !url.endsWith('/users/u1/messages')) return reject('40034024');
+      if (body.msg_seq === 2 && url.includes('/users/') && !url.endsWith('/users/u1/messages'))
+        return reject('40034024');
       return Response.json({ id: 'reply-id' });
     }
     const prefix = config.SITE_ORIGIN + '/api/bot/v1';

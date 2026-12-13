@@ -1,6 +1,6 @@
 import { Authorizations } from './authorization.ts';
 import type { Message, QQ, Reply } from './qq.ts';
-import { handleRoom, help, roomCommands } from './rooms.ts';
+import { card, handleRoom, help, roomCommands } from './rooms.ts';
 import { type Grant, Site, SiteError } from './site.ts';
 import type { Store } from './store.ts';
 
@@ -25,6 +25,7 @@ export class Bot {
   site: Site;
   qq: QQ;
   auth: Authorizations;
+  private groupQueues = new Map<string, Promise<void>>();
   constructor(store: Store, site: Site, qq: QQ) {
     this.store = store;
     this.site = site;
@@ -65,7 +66,53 @@ export class Bot {
     return { text: '关联成功，请回群重发原指令。' };
   }
 
-  async handle(m: Message, key: string): Promise<Reply> {
+  handle(m: Message, key: string) {
+    return this.ordered(m, () => this.dispatch(m, key));
+  }
+
+  async ordered<T>(m: Message, work: () => Promise<T>): Promise<T> {
+    const group = m.group;
+    if (!group || (m.text !== '吃什么' && m.text.toLowerCase() !== '/room'))
+      return work();
+
+    // Serialize the lookup and mutation together, including explicit new rooms.
+    const previous = this.groupQueues.get(group);
+    const { promise: current, resolve: release } = Promise.withResolvers<void>();
+    this.groupQueues.set(group, current);
+    try {
+      await previous;
+      return await work();
+    } finally {
+      release();
+      if (this.groupQueues.get(group) === current) this.groupQueues.delete(group);
+    }
+  }
+
+  private async groupRoom(group: string, token: string, key: string, reuse: boolean): Promise<Reply> {
+    const binding = 'active-room:' + this.store.hash(group);
+    const code = reuse && this.store.get<string>(binding);
+    if (code) {
+      const room = await this.site.room(token, code).catch((e) => {
+        if (e instanceof SiteError && ['ROOM_NOT_FOUND', 'ROOM_CLOSED'].includes(e.message)) return;
+        throw e;
+      });
+      if (room?.status === 'open') {
+        const updated = room.viewer.joined
+          ? room
+          : await this.site.room(token, code, {
+              key,
+              path: '/join',
+              body: { ready: true, version: room.version },
+            });
+        return { ...card(updated, this.site.config.SITE_ORIGIN), groupRoom: 'existing' };
+      }
+    }
+    const created = await this.site.room(token, undefined, { key, path: '', body: {} });
+    this.store.set(binding, created.code, Date.now() + 60 * minute);
+    return { ...card(created, this.site.config.SITE_ORIGIN), groupRoom: 'created' };
+  }
+
+  async dispatch(m: Message, key: string): Promise<Reply> {
     const parts = m.text.split(/\s+/);
     parts[0] = parts[0].toLowerCase();
     const [cmd, arg] = parts;
@@ -74,7 +121,9 @@ export class Bot {
         text: '本轮条件只在网站「我的」中设置个人缺省值（关联 Issue #8）。建房或首次加入时采用，已加入的房间不会被覆盖。群里用 /area 房间号 修改参与范围。',
         link: ['前往网站', this.site.config.SITE_ORIGIN],
       };
-    if (!roomCommands.has(cmd) && !['/status', '/login', '/logout', '/link'].includes(cmd)) return help;
+    const meal = m.group && m.text === '吃什么';
+    if (!meal && !roomCommands.has(cmd) && !['/status', '/login', '/logout', '/link'].includes(cmd))
+      return help;
     if (m.group && ['/login', '/logout', '/status'].includes(cmd))
       return { text: '账号操作仅限私聊，请私聊机器人发送 ' + cmd + '。' };
     if (m.group && cmd === '/link') return this.pairPrompt(m);
@@ -110,6 +159,8 @@ export class Bot {
         this.store.delete('token:' + user);
         return { text: '已解除网站授权。' };
       }
+      if (m.group && (meal || (cmd === '/room' && !arg)))
+        return await this.groupRoom(m.group, grant.accessToken, key, !!meal);
       return await handleRoom(this.site, grant.accessToken, key, parts);
     } catch (e) {
       if (e instanceof SiteError) {

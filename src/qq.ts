@@ -11,6 +11,7 @@ export type Message = {
 export type Button = [label: string, command: string, inline?: { line: number; label: string }];
 export type Reply = {
   text: string;
+  groupRoom?: 'created' | 'existing';
   bold?: { line: number; length?: number }[];
   buttons?: Button[];
   link?: [label: string, url: string];
@@ -19,7 +20,7 @@ export type Reply = {
 const openid = z.string().regex(/^[\w-]{1,128}$/);
 const event = z.object({
   op: z.literal(0),
-  t: z.enum(['GROUP_AT_MESSAGE_CREATE', 'C2C_MESSAGE_CREATE']),
+  t: z.enum(['GROUP_AT_MESSAGE_CREATE', 'GROUP_MESSAGE_CREATE', 'C2C_MESSAGE_CREATE']),
   d: z.object({
     id: z.string().min(1),
     content: z.string(),
@@ -37,10 +38,12 @@ export function parseMessage(payload: unknown): Message | undefined {
   const parsed = event.safeParse(payload);
   if (!parsed.success) return;
   const { t, d } = parsed.data;
-  const grouped = t === 'GROUP_AT_MESSAGE_CREATE';
+  const grouped = t !== 'C2C_MESSAGE_CREATE';
   const user = grouped ? d.author.member_openid : d.author.user_openid;
   const text = d.content.trim();
-  if (d.author.bot || !user || (grouped && !d.group_openid) || !text.startsWith('/')) return;
+  if (d.author.bot || !user || (grouped && !d.group_openid)) return;
+  const meal = grouped && text === '吃什么';
+  if (!meal && (t === 'GROUP_MESSAGE_CREATE' || !text.startsWith('/'))) return;
   return {
     id: d.id,
     user,

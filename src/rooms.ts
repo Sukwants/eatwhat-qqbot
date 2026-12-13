@@ -3,7 +3,8 @@ import { codePattern, type Room, type Site } from './site.ts';
 
 export const help: Reply = {
   text: [
-    '今天吃什么 · 群里请先 @机器人',
+    '今天吃什么 · 群里用斜杠命令请先 @机器人',
+    '群里发「吃什么」开房或加入并就绪，已加入则查看房间。无响应时请 @机器人 再发。',
     '私聊 /login 绑定网站账号，/status 查看绑定，/logout 解除。',
     '/room 创建，/room ABCD 分享或刷新，/join ABCD 加入并就绪。',
     '/ready ABCD 或 /unready ABCD（非房主会退出）。',

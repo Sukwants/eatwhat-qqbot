@@ -120,6 +120,54 @@ test('WebSocket 登录、私聊授权、定时轮询、群聊建房和心跳序�
   assert.doesNotMatch(JSON.stringify(f.sent), new RegExp(accessToken));
 });
 
+test('无 @ 群消息仅响应吃什么，与 @ 事件按消息 ID 去重', async (t) => {
+  const f = await setup(t);
+  await f.bind('x');
+  f.sent.length = 0;
+  const { socket } = await f.hello(0);
+  send(socket, ready);
+  const meal = { ...create, t: 'GROUP_MESSAGE_CREATE', d: { ...create.d, content: '吃什么' } };
+  send(socket, { ...meal, s: 2, d: { ...meal.d, id: 'chat', content: '大家吃什么' } });
+  send(socket, meal);
+  send(socket, { ...meal, s: 4, t: 'GROUP_AT_MESSAGE_CREATE' });
+  await waitFor(() => f.sent.length === 1);
+  assert.equal(f.sent[0].body.content, '吃什么');
+  f.room.viewer = { canManage: false, joined: false, ready: false };
+  send(socket, {
+    ...meal,
+    s: 5,
+    d: { ...meal.d, id: 'msg3', author: { member_openid: 'm2', union_openid: 'x' } },
+  });
+  await waitFor(() => f.sent.length === 2);
+  assert.deepEqual(f.sent.map((m) => m.body.msg_id).sort(), ['msg2', 'msg3']);
+  assert.match(f.sent[1].body.markdown.content, /小周/);
+  assert.deepEqual(
+    f.siteCalls.slice(-3).map((c) => c.path),
+    ['/rooms', '/rooms/AB23', '/rooms/AB23/join'],
+  );
+  await delay(3100);
+  assert.equal(f.sent.length, 2);
+});
+
+test('发起人跟发不提前展示，三秒后按原消息序号 2 发送房间', async (t) => {
+  const f = await setup(t);
+  await f.bind('x');
+  f.sent.length = 0;
+  const { socket } = await f.hello(0);
+  send(socket, ready);
+  const meal = { ...create, t: 'GROUP_MESSAGE_CREATE', d: { ...create.d, content: '吃什么' } };
+  send(socket, meal);
+  send(socket, { ...meal, s: 4, d: { ...meal.d, id: 'repeat' } });
+  await waitFor(() => f.sent.length === 1);
+  assert.equal(f.sent[0].body.content, '吃什么');
+  await delay(2500);
+  assert.equal(f.sent.length, 1);
+  await waitFor(() => f.sent.length === 2);
+  assert.equal(f.sent[1].body.msg_seq, 2);
+  assert.equal(f.sent[1].body.msg_id, 'msg2');
+  assert.match(f.sent[1].body.markdown.content, /AB23/);
+});
+
 test('断线恢复使用最新序号，RESUMED 前接收补发事件并去重', async (t) => {
   const f = await setup(t);
   await f.bind('x');

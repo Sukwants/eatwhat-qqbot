@@ -19,7 +19,11 @@ npm run demo
 
 ## 使用
 
-群内请 **@机器人** 后发送英文斜杠命令。私聊直接发送。以下用 `AB23` 代表四位房间号。命令和房间号均不区分大小写。
+群里开启「接收所有消息」后，直接发 **吃什么** 即可。未开启时请发 **@机器人 吃什么**。第一人发送后，机器人建房并回复一句「吃什么」。其他人跟着发同一句就会加入并就绪。第二人加入后立即展示房间卡片，若无人跟发，3 秒后展示。发起人重复发送不会提前触发。已在房间的人重复发送只查看状态。房主仍需发 `/ready AB23` 就绪。请先私聊 `/login` 授权。
+
+每个群独立记住最近在群内创建的房间，建房后有效期为 1 小时。已开奖、已关闭、找不到房间或超过时限时，再发「吃什么」会开新房。群内 `/room` 可以直接开新房并切换，`/room AB23` 仅分享，不切换。私聊不会触发「吃什么」。
+
+群内使用英文斜杠命令时请 **@机器人**。私聊直接发送。以下用 `AB23` 代表四位房间号。命令和房间号均不区分大小写。
 
 | 指令 | 用途 |
 | --- | --- |
@@ -53,7 +57,7 @@ npm run demo
 - [官方文本交互](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/text-chain.html) 明确区分 Markdown 指令标签。默认使用 `qqbot-cmd-enter` 让私聊用户点击直接发送，群聊使用 `qqbot-cmd-input` 填入命令，用户确认并发送。普通网页链接打开房间页。消息始终保留文字指令，群聊无法用链接直接代发消息。
 - [自定义消息按钮](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/msg-btn.html) 文档标注需内邀，默认关闭。已获权限可开启 `QQ_KEYBOARD=true`，使用 `action.type=2`。按[发送群聊消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_messages.post.html)的限制，`enter=true` 仅用于单聊。遇到明确的键盘或 Markdown 格式、权限错误时依次降级为内联指令及纯文本。
 - [单聊事件](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/c2c_message_create.html) 与[群聊事件](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_at_message_create.html) 的用户字段不同。双方都有相同的非空 `union_openid` 时自动识别。缺失时，机器人会提示原发送者在 5 分钟内私聊 `/link 关联码`。机器人拿原群消息 ID 向该私聊用户发一条验证回复，只有 QQ 返回发送成功才记录关联。根据[单聊消息接口](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_messages.post.html)，该回复需要好友关系，且目标用户必须是原群消息发送者。关联码本身不能取得授权。每个群、每次新授权分别验证，完成后重发原命令。
-- 群内操作都要求账号已绑定。只处理群 @ 机器人和单聊消息，不监听普通群聊。不会向群里发送授权链接或令牌。
+- 群内操作都要求账号已绑定。对[全量群消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_message_create.html)仅匹配去除首尾空白后恰好为「吃什么」的文本，其他普通群消息不入队、不保存。不会向群里发送授权链接或令牌。
 
 ## 部署
 
@@ -75,7 +79,7 @@ npm run demo
    npm start
    ```
 
-6. 机器人使用 [GET /gateway](https://bot.q.qq.com/wiki/develop/api-v2/openapi/wss/url_get.html) 获取 WSS 地址，在登录时订阅 [GROUP_AND_C2C_EVENT](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/event-emit/payload.html)，处理 `C2C_MESSAGE_CREATE` 和 `GROUP_AT_MESSAGE_CREATE`。日志出现 `QQ WebSocket 已就绪 READY` 即已登录。
+6. 机器人使用 [GET /gateway](https://bot.q.qq.com/wiki/develop/api-v2/openapi/wss/url_get.html) 获取 WSS 地址，在登录时订阅 [GROUP_AND_C2C_EVENT](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/event-emit/payload.html)，处理 `C2C_MESSAGE_CREATE` 和 `GROUP_AT_MESSAGE_CREATE`。要支持无 @ 的「吃什么」，请在 QQ 侧开启「接收所有消息」，确认目标群能推送 `GROUP_MESSAGE_CREATE`。日志出现 `QQ WebSocket 已就绪 READY` 即已登录。
 7. 在 QQ 沙箱用两个好友账号联调。先验证 `/help`、私聊授权与群关联，再检查房间同步及两阶段抽取。测试群指令是否正确带上 @机器人，以及授权和房间域名能否打开。
 
 | 配置 | 含义 |
