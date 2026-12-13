@@ -126,12 +126,19 @@ test('建房与宣传完全相同，按钮在单聊自动发送、群聊填入�
   for (const group of [true, false]) {
     const inline = render(reply, group, 'inline');
     assert.ok('markdown' in inline);
-    assert.ok(inline.markdown.content.startsWith('**今天吃什么 · AB23 · 等待就绪**\n\n房主'));
+    assert.ok(
+      inline.markdown.content.startsWith('**今天吃什么 · AB23 · 等待就绪**  \n就绪 0/1　候选 26/60'),
+    );
+    assert.doesNotMatch(inline.markdown.content, /已抽 0 次|点击|\/join AB23|房主可/);
+    assert.equal(inline.markdown.content.match(/房主/g)?.length, 1);
+    assert.ok(inline.markdown.content.includes('　[房间详情]'));
     const tag = group ? 'qqbot-cmd-input' : 'qqbot-cmd-enter';
     assert.ok(inline.markdown.content.includes(`<${tag} text="${encodeURIComponent('/join AB23')}"`));
     if (group) assert.doesNotMatch(inline.markdown.content, /qqbot-cmd-enter/);
     const rich = render(reply, group, 'keyboard');
     assert.ok('keyboard' in rich);
+    assert.doesNotMatch(inline.markdown.content, /\n\s*\n/);
+    assert.doesNotMatch(rich.markdown.content, /\n\s*\n/);
     assert.ok(rich.markdown.content.startsWith('**今天吃什么 · AB23 · 等待就绪**'));
     const action = rich.keyboard!.content.rows[0].buttons[0].action;
     assert.deepEqual([action.type, action.data, action.enter], [2, '/join AB23', !group]);
@@ -224,6 +231,7 @@ test('抽中大区和餐厅加粗，候选数、理由和备注保留普通字�
   const area = render(card(room, config.SITE_ORIGIN), true, 'inline');
   assert.ok('markdown' in area);
   assert.ok(area.markdown.content.includes('**抽中大区　校内餐厅**（12 个共同候选）'));
+  assert.doesNotMatch(area.markdown.content, /同济新天地/);
 
   room.status = 'drawn';
   room.drawState.egg = 'kfc';
@@ -236,7 +244,7 @@ test('抽中大区和餐厅加粗，候选数、理由和备注保留普通字�
     assert.ok(rich.markdown.content.includes('**抽中大区　校内餐厅**（12 个共同候选）'));
     assert.ok(
       rich.markdown.content.includes(
-        '**今天吃　春禾苑牛肉面 · 校内餐厅**\n\n符合共同选择\n\n备注　一楼',
+        '**今天吃　春禾苑牛肉面 · 校内餐厅**  \n符合共同选择  \n备注　一楼',
       ),
     );
   }

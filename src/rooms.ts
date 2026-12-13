@@ -36,11 +36,12 @@ export function card(r: Room, origin: string): Reply {
   const { code, drawState: d, members, resultRestaurant: result } = r;
   const locked = d.lockedGroupId;
   const closed = r.status === 'closed';
+  const ready = members.filter((m) => m.ready).length;
   const phase = closed ? '已关闭' : result ? '已开奖' : locked ? '已选大区' : '等待就绪';
   const lines = [
     `今天吃什么 · ${code} · ${phase}`,
-    `房主 ${clean(r.hostUsername)}　候选 ${r.remainingCount}/${r.totalCount}　已抽 ${r.drawCount} 次`,
-    '参与大区域　' + r.groupIds.map((id) => groupName(r, id)).join('、'),
+    `就绪 ${ready}/${members.length}　候选 ${r.remainingCount}/${r.totalCount}` +
+      (r.drawCount ? `　已抽 ${r.drawCount} 次` : ''),
   ];
   const bold: NonNullable<Reply['bold']> = [{ line: 0 }];
   if (locked) {
@@ -49,6 +50,8 @@ export function card(r: Room, origin: string): Reply {
     lines.push(
       area + (d.groupCandidateCount === undefined ? '' : `（${d.groupCandidateCount} 个共同候选）`),
     );
+  } else {
+    lines.push('大区　' + r.groupIds.map((id) => groupName(r, id)).join('、'));
   }
   if (result) {
     if (d.egg === 'kfc') lines.push('疯狂星期四彩蛋！');
@@ -56,11 +59,10 @@ export function card(r: Room, origin: string): Reply {
     lines.push(`今天吃　${clean(result.name, 48)} · ${clean(result.zoneName)}`);
     if (r.resultReason) lines.push(clean(r.resultReason, 100));
     if (result.note) lines.push('备注　' + clean(result.note, 64));
-    if (d.exhausted) lines.push('本区已抽完，已重新开始一轮。');
+    if (d.exhausted) lines.push('本区已抽完，开启新一轮。');
   }
   if (d.relaxNotes.length) lines.push(clean(d.relaxNotes.join('、'), 96));
-  const ready = members.filter((m) => m.ready).length;
-  lines.push(`成员　${ready}/${members.length} 已就绪`);
+  if (!members.some((m) => m.isHost)) lines.push('房主 ' + clean(r.hostUsername));
   let shown = 0;
   for (const m of members) {
     const info = [
@@ -80,27 +82,25 @@ export function card(r: Room, origin: string): Reply {
   if (shown < members.length) lines.push(`另有 ${members.length - shown} 人，详见房间页。`);
   const buttons: Button[] = [];
   if (!closed && !result) {
-    lines.push(`/join ${code} 加入并就绪　/ready ${code}`);
     buttons.push(['加入并就绪', '/join ' + code], ['就绪', '/ready ' + code]);
     if (!locked) {
-      lines.push(`两人起全员就绪自动抽大区。房主可用 /area ${code} 选范围，/draw ${code} 抽大区。`);
+      lines.push('满 2 人且全员就绪后自动抽大区');
       buttons.push(['选大区', '/area ' + code], ['抽大区', `/drawarea ${code} v${r.version}`]);
     } else {
-      lines.push(`房主可发 /drawplace ${code} 或 /redrawarea ${code}。`);
       buttons.push(['抽饭店', `/drawplace ${code} v${r.version}`]);
     }
   }
   if (!closed && result) {
-    lines.push(`房主可发 /redraw ${code} 或 /redrawarea ${code}。`);
     buttons.push(['换一家', `/redraw ${code} v${r.version}`]);
   }
   if (!closed && (result || locked)) buttons.push(['重抽大区', `/redrawarea ${code} v${r.version}`]);
-  buttons.push(['刷新房间', '/room ' + code]);
+  buttons.push(['刷新', '/room ' + code]);
   return {
     text: lines.join('\n'),
     bold,
     buttons,
-    link: ['查看网站房间', origin + '/room/' + code],
+    compactActions: true,
+    link: ['房间详情', origin + '/room/' + code],
   };
 }
 

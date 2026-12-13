@@ -14,6 +14,7 @@ export type Reply = {
   groupRoom?: 'created' | 'existing';
   bold?: { line: number; length?: number }[];
   buttons?: Button[];
+  compactActions?: boolean;
   link?: [label: string, url: string];
 };
 
@@ -65,7 +66,8 @@ function commandLink([label, command]: Button, group: boolean) {
 export function render(reply: Reply, group: boolean, format: Format) {
   const { text, link, buttons } = reply;
   if (format === 'text' || (!buttons?.length && !link)) {
-    return { msg_type: 0, content: link ? text + '\n' + link[1] : text };
+    const actions = reply.compactActions ? buttons?.map(([label, cmd]) => label + ' ' + cmd) : [];
+    return { msg_type: 0, content: [text, ...(actions ?? []), link?.[1]].filter(Boolean).join('\n') };
   }
   const lines = text.split('\n');
   for (const { line, length = lines[line].length } of reply.bold ?? []) {
@@ -81,20 +83,24 @@ export function render(reply: Reply, group: boolean, format: Format) {
       else footer.push(button);
     }
   }
-  let content = lines.join('\n\n');
-  if (link) content += `\n\n[${link[0]}](${link[1]})`;
+  const lineBreak = reply.compactActions ? '  \n' : '\n\n';
+  let content = lines.join(lineBreak);
+  const page = link && `[${link[0]}](${link[1]})`;
+  const compact = format === 'inline' && reply.compactActions;
+  if (page && !compact) content += lineBreak + page;
   if (format === 'inline') {
     if (buttons?.length) {
-      content += group ? '\n\n点击填入指令，确认后发送' : '\n\n点击直接发送';
+      if (!reply.compactActions) content += group ? '\n\n点击填入指令，确认后发送' : '\n\n点击直接发送';
       for (let i = 0; i < footer.length; i += 2) {
         content +=
-          '\n\n' +
+          lineBreak +
           footer
             .slice(i, i + 2)
             .map((b) => commandLink(b, group))
             .join('　');
       }
     }
+    if (page && compact) content += (footer.length % 2 ? '　' : lineBreak) + page;
     return { msg_type: 2, markdown: { content } };
   }
   const rows = [];
