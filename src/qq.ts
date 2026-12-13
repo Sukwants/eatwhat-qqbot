@@ -25,6 +25,18 @@ const event = z.object({
   d: z.object({
     id: z.string().min(1),
     content: z.string(),
+    mentions: z
+      .array(
+        z.object({
+          is_you: z.boolean().optional(),
+          scope: z.string().optional(),
+          id: z.string().optional(),
+          member_openid: z.string().optional(),
+          username: z.string().optional(),
+          member_nickname: z.string().optional(),
+        }),
+      )
+      .nullish(),
     group_openid: openid.optional(),
     author: z.object({
       user_openid: openid.optional(),
@@ -41,10 +53,27 @@ export function parseMessage(payload: unknown): Message | undefined {
   const { t, d } = parsed.data;
   const grouped = t !== 'C2C_MESSAGE_CREATE';
   const user = grouped ? d.author.member_openid : d.author.user_openid;
-  const text = d.content.trim();
+  let text = d.content.trim();
   if (d.author.bot || !user || (grouped && !d.group_openid)) return;
-  const meal = grouped && text === '吃什么';
-  if (!meal && (t === 'GROUP_MESSAGE_CREATE' || !text.startsWith('/'))) return;
+  if (grouped) {
+    const self = d.mentions?.find((m) => m.is_you && m.scope !== 'all');
+    if (t === 'GROUP_MESSAGE_CREATE' && !self && text !== '吃什么') return;
+    const tag = /^<@!?([\w-]+)>/.exec(text);
+    if (tag) {
+      if (tag[1] === 'all') return;
+      if (self && (self.member_openid || self.id) && ![self.member_openid, self.id].includes(tag[1]))
+        return;
+      text = text.slice(tag[0].length).trimStart();
+    } else if (text.startsWith('@') && self) {
+      for (const name of [self.member_nickname, self.username]) {
+        if (name && text.startsWith('@' + name) && /^\s/.test(text.slice(name.length + 1))) {
+          text = text.slice(name.length + 1).trimStart();
+          break;
+        }
+      }
+    }
+  }
+  if (!text.startsWith('/') && !(grouped && text === '吃什么')) return;
   return {
     id: d.id,
     user,

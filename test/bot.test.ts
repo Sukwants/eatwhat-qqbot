@@ -28,6 +28,27 @@ test('吃什么支持无 @ 群消息，忽略普通聊天、无 @ 命令、机�
   assert.equal(parseMessage(event), undefined);
 });
 
+test('全量群消息只解析发给当前机器人的命令，并保留参数', () => {
+  const self = { member_openid: 'me', username: 'bot', is_you: true, scope: 'single' };
+  const other = { ...self, member_openid: 'other', is_you: false };
+  const parse = (content: string, mentions = [self]) =>
+    parseMessage({
+      op: 0,
+      t: 'GROUP_MESSAGE_CREATE',
+      d: { id: 'm', group_openid: 'g', author: { member_openid: 'a' }, content, mentions },
+    })?.text;
+  assert.equal(parse(' <@me>　/area AB23 +3 v1 '), '/area AB23 +3 v1');
+  assert.equal(parse('<@me>/link'), '/link');
+  assert.equal(parse('@bot /help'), '/help');
+  assert.equal(parse(' /help '), '/help');
+  assert.equal(parse('<@me> 吃什么'), '吃什么');
+  assert.equal(parse('<@other> /room', [other]), undefined);
+  assert.equal(parse('<@other> /room', [other, self]), undefined);
+  assert.equal(parse('<@all> /room'), undefined);
+  assert.equal(parse('@bot /room', []), undefined);
+  assert.equal(parse('<@me> /room', []), undefined);
+});
+
 test('吃什么按群串行建房，重复查看，其他成员加入并就绪', async () => {
   const f = fixture();
   assert.match((await f.group('吃什么')).text, /授权/);

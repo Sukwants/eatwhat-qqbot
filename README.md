@@ -58,7 +58,7 @@ npm run demo
 - [官方文本交互](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/text-chain.html) 明确区分 Markdown 指令标签。默认使用 `qqbot-cmd-enter` 让私聊用户点击直接发送，群聊使用 `qqbot-cmd-input` 填入命令，用户确认并发送。普通网页链接打开房间页。房间卡片降级为纯文本时保留文字指令，群聊无法用链接直接代发消息。
 - [自定义消息按钮](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/msg-btn.html) 文档标注需内邀，默认关闭。已获权限可开启 `QQ_KEYBOARD=true`，使用 `action.type=2`。按[发送群聊消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_messages.post.html)的限制，`enter=true` 仅用于单聊。遇到明确的键盘或 Markdown 格式、权限错误时依次降级为内联指令及纯文本。
 - [单聊事件](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/c2c_message_create.html) 与[群聊事件](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_at_message_create.html) 的用户字段不同。双方都有相同的非空 `union_openid` 时自动识别。缺失时，机器人会提示原发送者在 5 分钟内私聊 `/link 关联码`。机器人拿原群消息 ID 向该私聊用户发一条验证回复，只有 QQ 返回发送成功才记录关联。根据[单聊消息接口](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_messages.post.html)，该回复需要好友关系，且目标用户必须是原群消息发送者。关联码本身不能取得授权。每个群、每次新授权分别验证，完成后重发原命令。
-- 群内操作都要求账号已绑定。对[全量群消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_message_create.html)仅匹配去除首尾空白后恰好为「吃什么」的文本，其他普通群消息不入队、不保存。不会向群里发送授权链接或令牌。
+- 群内操作都要求账号已绑定。对[全量群消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_message_create.html)通过 `mentions[].is_you` 识别发给本机器人的 @ 指令。无 @ 时仅匹配去除首尾空白后恰好为「吃什么」的文本，其他普通群消息不入队、不保存。不会向群里发送授权链接或令牌。
 
 ## 部署
 

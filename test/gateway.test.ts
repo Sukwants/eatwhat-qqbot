@@ -120,6 +120,20 @@ test('WebSocket 登录、私聊授权、定时轮询、群聊建房和心跳序�
   assert.doesNotMatch(JSON.stringify(f.sent), new RegExp(accessToken));
 });
 
+test('全量群消息中的 @机器人 /help 能通过网关收到回复', async (t) => {
+  const f = await setup(t);
+  const { socket } = await f.hello(0);
+  send(socket, ready);
+  send(socket, {
+    ...create,
+    t: 'GROUP_MESSAGE_CREATE',
+    d: { ...create.d, content: '<@bot1> /help', mentions: [{ member_openid: 'bot1', is_you: true }] },
+  });
+  await waitFor(() => f.sent.length === 1);
+  assert.match(f.sent[0].body.markdown.content, /\/login/);
+  assert.equal(f.sent[0].body.msg_id, 'msg2');
+});
+
 test('无 @ 群消息仅响应吃什么，与 @ 事件按消息 ID 去重', async (t) => {
   const f = await setup(t);
   await f.bind('x');
