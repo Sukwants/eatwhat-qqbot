@@ -6,6 +6,7 @@ export const help: Reply = {
     '今天吃什么 · 群里用斜杠命令请先 @机器人',
     '群里发「吃什么」开房或加入并就绪，已加入则查看房间。无响应时请 @机器人 再发。',
     '私聊 /login 绑定网站账号，/status 查看绑定，/logout 解除。',
+    '未自动关联时，群里发 /link 领码，5 分钟内私聊发 /link 关联码。',
     '/room 创建，/room ABCD 分享或刷新，/join ABCD 加入并就绪。',
     '/ready ABCD 或 /unready ABCD（非房主会退出）。',
     '/area ABCD 查看和修改参与范围，/prefs 查看网站设置说明。',

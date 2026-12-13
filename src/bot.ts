@@ -1,4 +1,4 @@
-import { Authorizations } from './authorization.ts';
+import { Authorizations, linkGuide } from './authorization.ts';
 import type { Message, QQ, Reply } from './qq.ts';
 import { card, handleRoom, help, roomCommands } from './rooms.ts';
 import { type Grant, Site, SiteError } from './site.ts';
@@ -44,7 +44,7 @@ export class Bot {
       .toUpperCase();
     this.store.set('pair:' + code, { identity: this.identity(m), msgId: m.id }, Date.now() + 5 * minute);
     return {
-      text: `请先加机器人为好友，私聊 /login 授权。已授权请在 5 分钟内私聊 /link ${code}，再重发群指令。仅原发送者可关联。`,
+      text: `本群关联码仅限本人使用，5 分钟内有效。未授权请先加机器人为好友，私聊 /login 授权。\n请私聊发送以下指令完成关联\n/link ${code}`,
     };
   }
 
@@ -63,7 +63,7 @@ export class Bot {
       return { text: '关联已过期，请重试。' };
     this.store.set(pair.identity, { user: m.user, state: grant.state }, Date.parse(grant.expiresAt));
     this.store.delete(k);
-    return { text: '关联成功，请回群重发原指令。' };
+    return { text: '关联成功。现在可以回群使用机器人了，之前未执行的指令请重新发送。' };
   }
 
   handle(m: Message, key: string) {
@@ -127,6 +127,7 @@ export class Bot {
     if (m.group && ['/login', '/logout', '/status'].includes(cmd))
       return { text: '账号操作仅限私聊，请私聊机器人发送 ' + cmd + '。' };
     if (m.group && cmd === '/link') return this.pairPrompt(m);
+    if (cmd === '/link' && !arg) return { text: '尚未绑定网站账号时，请先私聊 /login。\n' + linkGuide };
     const alias = m.group
       ? (m.union && this.store.get<Alias>('union:' + m.union)) || this.store.get<Alias>(this.identity(m))
       : undefined;
@@ -135,7 +136,7 @@ export class Bot {
     if (m.group && (!alias || grant?.state !== alias.state)) return this.pairPrompt(m);
     try {
       if (cmd === '/login') {
-        if (grant) return { text: '已绑定。如需切换账号，请先 /logout。' };
+        if (grant) return { text: '已绑定。如需切换账号，请先 /logout。\n' + linkGuide };
         return await this.auth.login(m, key);
       }
       if (cmd === '/logout') this.auth.cancel(m.user);
@@ -152,7 +153,7 @@ export class Bot {
                   ? '已取消待处理的授权，当前未绑定。'
                   : '尚未绑定或授权已过期，请私聊发送 /login。',
             };
-      if (cmd === '/status') return { text: '已绑定。发送 /room 创建房间，或 /help 查看指令。' };
+      if (cmd === '/status') return { text: '已绑定。发送 /room 创建房间，或 /help 查看指令。\n' + linkGuide };
       if (cmd === '/link') return await this.pair(m, arg ?? '', grant);
       if (cmd === '/logout') {
         await this.site.revoke(grant.accessToken, key);

@@ -84,6 +84,21 @@ test('群聊不生成登录链接，授权只能消费一次，解绑后重放�
   assert.match((await f.say('/status')).text, /未绑定/);
 });
 
+test('绑定后主动提示关联，群里可直接领码，私聊完成关联', async () => {
+  const f = fixture();
+  await f.bind();
+  assert.match(f.sent.at(-1)?.body.content, /@机器人 \/link/);
+  for (const cmd of ['/status', '/login', '/link', '/help']) {
+    assert.match((await f.say(cmd)).text, /\/link 关联码/);
+  }
+  const who = { user: 'm', union: undefined, group: 'g1' };
+  const prompt = await f.say('/link', who);
+  const cmd = prompt.text.match(/\/link [A-F0-9]{10}/)![0];
+  assert.match((await f.say(cmd)).text, /关联成功/);
+  assert.ok(!f.siteCalls.some((c) => c.path.startsWith('/rooms')));
+  assert.match((await f.say('/room', who)).text, /AB23/);
+});
+
 test('缺少 union_openid 时必须通过 QQ 群消息原作者验证，群间隔离', async () => {
   const f = fixture();
   await f.bind();

@@ -3,9 +3,11 @@ import { type Grant, type PollResult, type Site, SiteError } from './site.ts';
 import type { Store } from './store.ts';
 
 const minute = 60_000;
+export const linkGuide =
+  '群聊需关联账号。若未自动关联，请在目标群发 @机器人 /link 获取关联码，再于 5 分钟内私聊发送 /link 关联码。';
 type Pending = { user: string; union?: string; msgId?: string; deadline?: number };
 const results = {
-  approved: '已绑定网站账号。发送 /room 创建房间，或 /help 查看指令。',
+  approved: '已绑定网站账号。发送 /room 创建房间，或 /help 查看指令。\n' + linkGuide,
   rejected: '已拒绝本次授权。如需绑定，请重新发送 /login。',
   expired: '授权已过期，请重新发送 /login。',
   consumed: '本次令牌已被领取，无法再次获取。请在网站检查已授权设备，再发送 /login。',
