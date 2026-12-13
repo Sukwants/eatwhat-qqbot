@@ -80,7 +80,8 @@ export class Site {
   }
 
   private async request(method: string, path: string, key?: string, token?: string, body?: object) {
-    const response = await this.http(this.config.SITE_ORIGIN + '/api/bot/v1' + path, {
+    const origin = this.config.SITE_API_ORIGIN ?? this.config.SITE_ORIGIN;
+    const response = await this.http(origin + '/api/bot/v1' + path, {
       method,
       cache: 'no-store',
       signal: AbortSignal.timeout(8000),
@@ -111,7 +112,7 @@ export class Site {
       .parse(data);
     const url = new URL(authorizationUrl);
     if (
-      url.origin !== this.config.SITE_ORIGIN ||
+      (url.origin !== this.config.SITE_ORIGIN && url.origin !== this.config.SITE_API_ORIGIN) ||
       url.username ||
       url.password ||
       !/^\/bot\/authorize\/[a-zA-Z0-9_-]{32,128}$/.test(url.pathname) ||
@@ -119,7 +120,7 @@ export class Site {
       url.hash
     )
       throw new SiteError('UNSAFE_LINK');
-    return { link: url.href, expiry: Date.parse(expiresAt) };
+    return { link: this.config.SITE_ORIGIN + url.pathname, expiry: Date.parse(expiresAt) };
   }
 
   async revoke(token: string, key: string) {

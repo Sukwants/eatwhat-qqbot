@@ -4,9 +4,31 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../src/store.ts';
+import { ConfigSchema } from '../src/config.ts';
 import { Bot } from '../src/bot.ts';
 import { Site, GrantSchema, RoomSchema } from '../src/site.ts';
 import { config, fixture, expiry, accessToken, ticket } from './fixture.ts';
+
+test('API 直连本机，授权和房间链接仍指向公网', async (t) => {
+  const local = 'http://127.0.0.1:3000';
+  const c = ConfigSchema.parse({ ...config, SITE_API_ORIGIN: local });
+  assert.equal(ConfigSchema.safeParse({ ...c, SITE_API_ORIGIN: local + '/api' }).success, false);
+  assert.equal(ConfigSchema.safeParse({ ...c, SITE_ORIGIN: local }).success, false);
+  const f = fixture(c.SITE_API_ORIGIN);
+  t.after(() => f.store.db.close());
+  const path = '/bot/authorize/' + ticket;
+  assert.equal((await f.say('/login')).link?.[1], config.SITE_ORIGIN + path);
+  f.approve();
+  await f.bot.auth.pollPending();
+  assert.equal((await f.group('吃什么')).link?.[1], config.SITE_ORIGIN + '/room/AB23');
+  assert.equal((await f.say('/prefs')).link?.[1], config.SITE_ORIGIN);
+  await f.say('/logout');
+  assert.equal(f.siteCalls.at(-1)?.path, '/revoke');
+  const site = new Site(c, async () =>
+    Response.json({ authorizationUrl: local + path, expiresAt: expiry() }),
+  );
+  assert.equal((await site.login('state', 'key')).link, config.SITE_ORIGIN + path);
+});
 
 test('授权链接、令牌和房间快照符合接口约定', async (t) => {
   const f = fixture();

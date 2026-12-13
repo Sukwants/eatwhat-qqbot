@@ -85,11 +85,23 @@ npm run demo
 | 配置 | 含义 |
 | --- | --- |
 | QQ_APP_ID、QQ_APP_SECRET | QQ 平台凭证。自动获取并缓存 [QQ Access Token](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/access-token.html)。 |
-| SITE_ORIGIN | 网站 HTTPS 源地址，默认示例为 `https://eat.jeefy.top`，不带尾斜杠。 |
+| SITE_ORIGIN | 用户访问的公网 HTTPS 源地址，用于授权、房间和个人设置链接，不带尾斜杠。 |
+| SITE_API_ORIGIN | 可选。机器人请求网站 API 的 HTTP 或 HTTPS 源地址，不带路径或尾斜杠。未配置时沿用 `SITE_ORIGIN`。 |
 | SITE_SHARED_SECRET | 仅网站服务端与机器人共享的 64 位十六进制密钥。 |
 | BOT_STORAGE_KEY | 机器人本地独立的 64 位十六进制密钥。与数据库分别备份。 |
 | DB_FILE | 默认 `./data/bot.sqlite`。需持久化且限制目录权限，包含 QQ 身份索引及加密数据。 |
 | QQ_KEYBOARD | 默认 false，使用 Markdown 内联指令。 |
+
+### 同机部署
+
+如果网站在本机 3000 端口提供服务，可在机器人 `.env` 中配置
+
+```env
+SITE_ORIGIN=https://eat.jeefy.top
+SITE_API_ORIGIN=http://127.0.0.1:3000
+```
+
+重启机器人后，授权申请、轮询和房间操作会直连本机，避开 Cloudflare。发给用户的链接仍使用公网域名。只修改 `SITE_API_ORIGIN` 不影响已保存的绑定。API 请求携带密钥和令牌，跨主机连接请使用 HTTPS。
 
 ## 运行边界
 

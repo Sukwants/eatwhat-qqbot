@@ -49,7 +49,7 @@ export function sampleRoom(): Room {
   };
 }
 
-export function fixture() {
+export function fixture(siteApiOrigin?: string) {
   const store = new Store(config);
   const room = sampleRoom();
   const siteCalls: { path: string; method: string; body: any; key?: string }[] = [];
@@ -71,7 +71,7 @@ export function fixture() {
         return reject('40034024');
       return Response.json({ id: 'reply-id' });
     }
-    const prefix = config.SITE_ORIGIN + '/api/bot/v1';
+    const prefix = (siteApiOrigin ?? config.SITE_ORIGIN) + '/api/bot/v1';
     assert.ok(url.startsWith(prefix));
     const path = url.slice(prefix.length);
     const key = headers.get('idempotency-key') ?? undefined;
@@ -137,7 +137,8 @@ export function fixture() {
     }
     return Response.json({ room });
   };
-  const bot = new Bot(store, new Site(config, http), new QQ(config, http));
+  const site = new Site({ ...config, SITE_API_ORIGIN: siteApiOrigin }, http);
+  const bot = new Bot(store, site, new QQ(config, http));
   let seq = 0;
   const say = (text: string, opts: Partial<Message> = {}) => {
     const id = 'm' + ++seq;

@@ -9,6 +9,13 @@ export const ConfigSchema = z
       const url = new URL(value);
       return url.protocol === 'https:' && url.origin === value;
     }, '请填写 HTTPS 源地址，末尾不加 /'),
+    SITE_API_ORIGIN: z
+      .url()
+      .refine((value) => {
+        const url = new URL(value);
+        return ['http:', 'https:'].includes(url.protocol) && url.origin === value;
+      }, '请填写 HTTP 或 HTTPS 源地址，末尾不加 /')
+      .optional(),
     SITE_SHARED_SECRET: key,
     BOT_STORAGE_KEY: key,
     DB_FILE: z.string().min(1).default('./data/bot.sqlite'),
