@@ -1,0 +1,24 @@
+{
+  "name": "eatwhat-qq-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.12.0"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/main.ts",
+    "check": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "demo": "node test/demo.ts"
+  },
+  "dependencies": {
+    "ws": "^8.23.2",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "@types/ws": "^8.18.2",
+    "typescript": "~5.9.3"
+  }
+}

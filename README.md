@@ -1,0 +1,94 @@
+# 今天吃什么 · QQ 机器人
+
+配套 [what-can-i-eat](https://github.com/jeefies/what-can-i-eat) 的 QQ 官方 API v2 机器人。用户私聊授权一次，之后可在 QQ 群和私聊建房、分享房间、加入并就绪、调整参与大区和分阶段抽取。
+
+机器人主动连接 QQ 的 [WebSocket 网关](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/event-emit/websocket.html) 接收事件，通过 QQ HTTP API 回复消息。机器人只需要出站 HTTPS 和 WSS 连接，无需公网域名、入站端口或反向代理。
+
+## 本地体验
+
+需要 Node.js 24.12+，本地使用 24.22。源码由 Node 直接运行，SQLite 使用 Node 内置模块。在项目根目录执行
+
+```sh
+npm ci
+npm run check
+npm test
+npm run demo
+```
+
+演示使用内存数据库和模拟网站，无需 QQ 凭证。测试在本机启动模拟 WebSocket 网关，覆盖鉴权、心跳、断线补发、消息去重、授权轮询、网站交互和 SQLite 重启恢复。测试中的 QQ 错误码 40034024 和 4014 分别模拟关联身份错误和订阅权限不足。
+
+## 使用
+
+群内请 **@机器人** 后发送英文斜杠命令。私聊直接发送。以下用 `AB23` 代表四位房间号。命令和房间号均不区分大小写。
+
+| 指令 | 用途 |
+| --- | --- |
+| `/help` | 查看常用命令 |
+| `/login`、`/status`、`/logout` | 仅私聊。发起登录、查看授权进度或本地绑定、取消等待或解除绑定。 |
+| `/link` | 群内获取关联码。若机器人能直接识别账号，无需此步骤。 |
+| `/room` | 使用个人条件缺省值创建房间，房主初始未就绪。 |
+| `/room AB23` | 只读刷新或宣传。与建房共用相同卡片，不会加入。 |
+| `/join AB23` | 加入并就绪，已有成员不重置本轮条件。 |
+| `/ready AB23`、`/unready AB23` | 非房主取消就绪会退出。房主保留席位。 |
+| `/area AB23` | 显示网站返回的大区和当前选择。点击增减，或发 `/area AB23 +3`、`/area AB23 -1`、`/area AB23 1,3`。最后一种只保留 1、3。 |
+| `/prefs` | 查看网站入口。个人条件只在网站设置，关联 [Issue #8](https://github.com/jeefies/what-can-i-eat/issues/8)。 |
+| `/draw AB23` | 依次抽大区、抽饭店。已开奖时查看结果。也可明确发 `/drawarea AB23` 或 `/drawplace AB23`。 |
+| `/redrawarea AB23`、`/redraw AB23` | 重新抽区或由网站按已抽记录换店。 |
+
+例如房主先发 `/room`，再用 `/area AB23` 选择范围，最后发 `/ready AB23`。另一人发 `/join AB23` 后，如果已满两人且全员就绪，网站自动抽大区。房主发 `/draw AB23` 即可抽饭店。单人可直接分两次抽取。网站管理员也可操作房间大区与抽取。
+
+默认菜单把增减指令放在对应的大区名称旁。群里点「移除」或「选中」填入命令，私聊点完整命令直接发送。命令末尾的 `v1` 表示生成菜单时房间的版本号为 1。房间更新后，点击旧指令会提示刷新。手动输入命令时可以省略版本号，机器人会读取最新状态。
+
+房间卡片附网站房间页地址。分享前请留意，群里所有人都能看到房间号、成员昵称、口味地区、就绪、偏好摘要、拉黑数量、参与大区、候选统计及抽取结果。成员较多时折叠末尾成员，完整信息见网页。卡片是发送时的快照，其他会话或网页更新后请重新发 `/room AB23`。
+
+## 私聊授权
+
+1. 私聊发送 `/login`。机器人通过 `POST /api/bot/v1/authorizations` 申请一次性链接，链接有效期为 5 分钟。请只打开自己发起的授权链接。
+2. 在网站确认后，机器人每 3 秒通过 `GET /api/bot/v1/authorizations/{state}` 检查待处理请求。网站首次返回 `approved` 时交付 30 天令牌，机器人加密保存并私聊通知。临近链接过期才批准时，网站会保留至少 60 秒供领取。
+3. `/status` 可查看当前进度。拒绝、过期、请求不存在或令牌已被领取时停止轮询。若领取时网络中断，网站可能只返回 `consumed`，无法补发令牌。请在网站「我的」检查授权，撤销未使用的令牌后重新发送 `/login`。
+4. 重新发送 `/login` 会替换未完成的请求，`/logout` 可取消等待或撤销现有令牌。若在网站直接撤销令牌，机器人会在下次网站操作时清除失效绑定。重启后会从 SQLite 恢复仍在领取期限内的请求。
+
+## QQ 点击能力与身份
+
+- [官方文本交互](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/text-chain.html) 明确区分 Markdown 指令标签。默认使用 `qqbot-cmd-enter` 让私聊用户点击直接发送，群聊使用 `qqbot-cmd-input` 填入命令，用户确认并发送。普通网页链接打开房间页。消息始终保留文字指令，群聊无法用链接直接代发消息。
+- [自定义消息按钮](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/msg-btn.html) 文档标注需内邀，默认关闭。已获权限可开启 `QQ_KEYBOARD=true`，使用 `action.type=2`。按[发送群聊消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_messages.post.html)的限制，`enter=true` 仅用于单聊。遇到明确的键盘或 Markdown 格式、权限错误时依次降级为内联指令及纯文本。
+- [单聊事件](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/c2c_message_create.html) 与[群聊事件](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_at_message_create.html) 的用户字段不同。双方都有相同的非空 `union_openid` 时自动识别。缺失时，机器人会提示原发送者在 5 分钟内私聊 `/link 关联码`。机器人拿原群消息 ID 向该私聊用户发一条验证回复，只有 QQ 返回发送成功才记录关联。根据[单聊消息接口](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_messages.post.html)，该回复需要好友关系，且目标用户必须是原群消息发送者。关联码本身不能取得授权。每个群、每次新授权分别验证，完成后重发原命令。
+- 群内操作都要求账号已绑定。只处理群 @ 机器人和单聊消息，不监听普通群聊。不会向群里发送授权链接或令牌。
+
+## 部署
+
+使用 Node.js 24.12+，在项目根目录操作。请只运行一个机器人实例。
+
+1. 在 [QQ 开放平台](https://q.qq.com/) 创建机器人，取得 AppID 和 AppSecret，配置群 @、单聊事件及网站链接所需的域名权限。按平台实际要求配置斜杠指令入口。代码也能处理直接输入的 `/` 命令。
+2. 首次部署时把 `.env.example` 复制为 `.env`。Windows PowerShell 用 `Copy-Item .env.example .env`，Linux 用 `cp .env.example .env`。已有配置请直接沿用。
+3. 填入 `QQ_APP_ID`、`QQ_APP_SECRET`、`SITE_ORIGIN`、`SITE_SHARED_SECRET` 和 `BOT_STORAGE_KEY`。如果还没有密钥，可运行下面的命令生成两行独立的随机值。第一行填入网站和机器人共用的 `SITE_SHARED_SECRET`，第二行仅用于机器人的 `BOT_STORAGE_KEY`。已有数据库时请保留原密钥。
+
+   ```sh
+   node -e "for (let i=0;i<2;i++) console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+   ```
+
+4. 确认网站已支持授权轮询，并在网站服务端配置与机器人相同的 `SITE_SHARED_SECRET`。若网站在反向代理后，建议把网站的 `SITE_PUBLIC_ORIGIN` 设为与机器人 `SITE_ORIGIN` 相同的 HTTPS 源地址，确保授权链接通过同源校验。网站及代理不要缓存授权响应或记录含票据、授权状态标识的 URL。保持两端时钟同步。
+5. 安装生产依赖并启动机器人。
+
+   ```sh
+   npm ci --omit=dev
+   npm start
+   ```
+
+6. 机器人使用 [GET /gateway](https://bot.q.qq.com/wiki/develop/api-v2/openapi/wss/url_get.html) 获取 WSS 地址，在登录时订阅 [GROUP_AND_C2C_EVENT](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/event-emit/payload.html)，处理 `C2C_MESSAGE_CREATE` 和 `GROUP_AT_MESSAGE_CREATE`。日志出现 `QQ WebSocket 已就绪 READY` 即已登录。
+7. 在 QQ 沙箱用两个好友账号联调。先验证 `/help`、私聊授权与群关联，再检查房间同步及两阶段抽取。测试群指令是否正确带上 @机器人，以及授权和房间域名能否打开。
+
+| 配置 | 含义 |
+| --- | --- |
+| QQ_APP_ID、QQ_APP_SECRET | QQ 平台凭证。自动获取并缓存 [QQ Access Token](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/access-token.html)。 |
+| SITE_ORIGIN | 网站 HTTPS 源地址，默认示例为 `https://eat.jeefy.top`，不带尾斜杠。 |
+| SITE_SHARED_SECRET | 仅网站服务端与机器人共享的 64 位十六进制密钥。 |
+| BOT_STORAGE_KEY | 机器人本地独立的 64 位十六进制密钥。与数据库分别备份。 |
+| DB_FILE | 默认 `./data/bot.sqlite`。需持久化且限制目录权限，包含 QQ 身份索引及加密数据。 |
+| QQ_KEYBOARD | 默认 false，使用 Markdown 内联指令。 |
+
+## 运行边界
+
+- 当前使用单进程和单分片。机器人按网关指定的周期发送心跳。断线或心跳未获确认时，自动退避重连并尝试恢复会话。会话失效时重新登录。若平台明确拒绝重试（例如 4014 无订阅权限），排查后重启服务。
+- 消息入 SQLite 后更新会话序号。会话信息保存在内存，进程重启会重新登录，不能保证补发停机期间的消息。已入队消息去重 24 小时，未完成任务保留 5 分钟，启动时恢复。发送失败最多尝试 3 次，复用回复和 `msg_seq`。网站端也要实现幂等及版本检查。若发生超时请先查房，避免再次建房。
+- 令牌及队列内容用 AES-256-GCM 加密。不要提交 `.env`、数据库、WAL 和备份。数据库与存储密钥、AppID、网站源地址绑定，切换时需迁移或使用新库重新授权。

@@ -1,0 +1,83 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Store } from '../src/store.ts';
+import { Bot } from '../src/bot.ts';
+import { Site, GrantSchema, RoomSchema } from '../src/site.ts';
+import { config, fixture, expiry, accessToken, ticket } from './fixture.ts';
+
+test('授权链接、令牌和房间快照符合接口约定', async (t) => {
+  const f = fixture();
+  t.after(() => f.store.db.close());
+  const login = await f.say('/login');
+  assert.equal(login.link?.[1], config.SITE_ORIGIN + '/bot/authorize/' + ticket);
+  const grant = GrantSchema.parse(f.grant());
+  f.approve(grant);
+  await f.bot.auth.pollPending();
+  assert.deepEqual(f.store.get('token:u1'), grant);
+  assert.equal(GrantSchema.safeParse({ ...grant, accessToken: '' }).success, false);
+  assert.deepEqual(RoomSchema.parse(f.room), f.room);
+  assert.equal(RoomSchema.safeParse({ ...f.room, groupIds: ['unknown'] }).success, false);
+});
+
+test('登录请求乱序返回，只有最后一次可以绑定，未完成的请求可取消', async () => {
+  const f = fixture();
+  const result = Promise.withResolvers<{ link: string; expiry: number }>();
+  const login = f.bot.site.login.bind(f.bot.site);
+  f.bot.site.login = async () => result.promise;
+  const slow = f.say('/login');
+  f.bot.site.login = login;
+  await f.bind();
+  result.resolve({ link: 'https://eat.example/old', expiry: Date.now() + 10000 });
+  assert.match((await slow).text, /替代/);
+  assert.match((await f.say('/status')).text, /已绑定/);
+  await f.say('/logout');
+  await f.say('/login');
+  const pending = f.grant();
+  await f.say('/logout');
+  f.approve(pending);
+  await f.bot.auth.pollPending();
+  assert.equal(f.store.get('token:u1'), undefined);
+});
+
+test('重启后读取加密授权，网站令牌失效时清理本地绑定', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'eatwhat-bot-test-'));
+  const c = { ...config, DB_FILE: join(dir, 'bot.sqlite') };
+  const f = fixture();
+  const first = new Store(c);
+  const grant = { state: 'f'.repeat(64), accessToken, expiresAt: expiry() };
+  first.set('token:u1', grant, Date.parse(grant.expiresAt));
+  first.db.close();
+  const second = new Store(c);
+  t.after(() => {
+    second.db.close();
+    f.store.db.close();
+    rmSync(dir, { recursive: true });
+  });
+  assert.deepEqual(second.get('token:u1'), grant);
+  const site = new Site(c, async () =>
+    Response.json({ error: { code: 'TOKEN_INVALID' } }, { status: 401 }),
+  );
+  const bot = new Bot(second, site, f.bot.qq);
+  const reply = await bot.handle({ user: 'u1', id: 'a', text: '/room' }, 'key');
+  assert.match(reply.text, /授权已失效/);
+  assert.equal(second.get('token:u1'), undefined);
+});
+
+test('站点拒绝并发写入时不重试抽取，不展示站点返回的原始错误', async () => {
+  const f = fixture();
+  await f.bind();
+  const http = f.bot.site.http;
+  let writes = 0;
+  f.bot.site.http = async (url, init) => {
+    if (init?.method === 'GET') return http(url, init);
+    writes++;
+    return Response.json({ error: { code: 'STALE_VERSION', message: accessToken } }, { status: 409 });
+  };
+  const reply = await f.group('/draw AB23');
+  assert.match(reply.text, /刷新/);
+  assert.ok(!reply.text.includes(accessToken));
+  assert.equal(writes, 1);
+});

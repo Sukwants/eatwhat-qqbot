@@ -1,0 +1,127 @@
+import { Authorizations } from './authorization.ts';
+import type { Message, QQ, Reply } from './qq.ts';
+import { handleRoom, help, roomCommands } from './rooms.ts';
+import { type Grant, Site, SiteError } from './site.ts';
+import type { Store } from './store.ts';
+
+const minute = 60000;
+type Alias = { user: string; state: string };
+type Pair = { identity: string; msgId: string };
+const errors: Record<string, string> = {
+  ROOM_NOT_FOUND: '找不到房间，请核对房间号。',
+  ROOM_CLOSED: '该房间已关闭。',
+  FORBIDDEN: '网站拒绝了操作，请确认房间权限。',
+  NOT_MEMBER: '请先加入房间。',
+  NOT_READY: '还有成员未就绪。',
+  NO_CANDIDATES: '没有共同候选，请调整大区或在网站检查本轮条件。',
+  INVALID_GROUPS: '大区不可用，请重新查看列表。',
+  STALE_VERSION: '房间已更新，请刷新房间后重试。',
+  INVALID_STAGE: '抽取阶段已变更，请刷新房间。',
+  RATE_LIMITED: '操作太频繁，请稍后再试。',
+};
+
+export class Bot {
+  store: Store;
+  site: Site;
+  qq: QQ;
+  auth: Authorizations;
+  constructor(store: Store, site: Site, qq: QQ) {
+    this.store = store;
+    this.site = site;
+    this.qq = qq;
+    this.auth = new Authorizations(store, site, qq);
+  }
+
+  private identity(m: Message) {
+    return 'group:' + m.group + ':' + m.user;
+  }
+
+  private pairPrompt(m: Message): Reply {
+    const code = this.store
+      .hash('pair:' + m.id)
+      .slice(0, 10)
+      .toUpperCase();
+    this.store.set('pair:' + code, { identity: this.identity(m), msgId: m.id }, Date.now() + 5 * minute);
+    return {
+      text: `请先加机器人为好友，私聊 /login 授权。已授权请在 5 分钟内私聊 /link ${code}，再重发群指令。仅原发送者可关联。`,
+    };
+  }
+
+  private async pair(m: Message, code: string, grant: Grant): Promise<Reply> {
+    const k = 'pair:' + code.toUpperCase();
+    const pair = this.store.get<Pair>(k);
+    if (!pair) return { text: '关联码无效或已过期。请在群里 @机器人 /link 获取新码。' };
+    try {
+      // QQ requires the target C2C user to be the author of this group message.
+      // This is a separate passive reply, using sequence 2 of the original group message.
+      await this.qq.send({ ...m, id: pair.msgId }, { text: '正在确认你刚才发送的群消息。' }, 2);
+    } catch {
+      return { text: 'QQ 未能验证群消息。请确认已加机器人为好友，并使用自己发起的关联码。' };
+    }
+    if (!this.store.get(k) || this.store.get<Grant>('token:' + m.user)?.state !== grant.state)
+      return { text: '关联已过期，请重试。' };
+    this.store.set(pair.identity, { user: m.user, state: grant.state }, Date.parse(grant.expiresAt));
+    this.store.delete(k);
+    return { text: '关联成功，请回群重发原指令。' };
+  }
+
+  async handle(m: Message, key: string): Promise<Reply> {
+    const parts = m.text.split(/\s+/);
+    parts[0] = parts[0].toLowerCase();
+    const [cmd, arg] = parts;
+    if (cmd === '/prefs')
+      return {
+        text: '本轮条件只在网站「我的」中设置个人缺省值（关联 Issue #8）。建房或首次加入时采用，已加入的房间不会被覆盖。群里用 /area 房间号 修改参与范围。',
+        link: ['前往网站', this.site.config.SITE_ORIGIN],
+      };
+    if (!roomCommands.has(cmd) && !['/status', '/login', '/logout', '/link'].includes(cmd)) return help;
+    if (m.group && ['/login', '/logout', '/status'].includes(cmd))
+      return { text: '账号操作仅限私聊，请私聊机器人发送 ' + cmd + '。' };
+    if (m.group && cmd === '/link') return this.pairPrompt(m);
+    const alias = m.group
+      ? (m.union && this.store.get<Alias>('union:' + m.union)) || this.store.get<Alias>(this.identity(m))
+      : undefined;
+    const user = m.group ? alias?.user : m.user;
+    const grant = user ? this.store.get<Grant>('token:' + user) : undefined;
+    if (m.group && (!alias || grant?.state !== alias.state)) return this.pairPrompt(m);
+    try {
+      if (cmd === '/login') {
+        if (grant) return { text: '已绑定。如需切换账号，请先 /logout。' };
+        return await this.auth.login(m, key);
+      }
+      if (cmd === '/logout') this.auth.cancel(m.user);
+      if (cmd === '/status' && !grant) {
+        const text = this.auth.status(m.user);
+        if (text) return { text };
+      }
+      if (!grant || !user)
+        return m.group
+          ? this.pairPrompt(m)
+          : {
+              text:
+                cmd === '/logout'
+                  ? '已取消待处理的授权，当前未绑定。'
+                  : '尚未绑定或授权已过期，请私聊发送 /login。',
+            };
+      if (cmd === '/status') return { text: '已绑定。发送 /room 创建房间，或 /help 查看指令。' };
+      if (cmd === '/link') return await this.pair(m, arg ?? '', grant);
+      if (cmd === '/logout') {
+        await this.site.revoke(grant.accessToken, key);
+        this.store.delete('token:' + user);
+        return { text: '已解除网站授权。' };
+      }
+      return await handleRoom(this.site, grant.accessToken, key, parts);
+    } catch (e) {
+      if (e instanceof SiteError) {
+        if (e.message === 'TOKEN_INVALID') {
+          if (grant && this.store.get<Grant>('token:' + user)?.state === grant.state)
+            this.store.delete('token:' + user);
+          return { text: '授权已失效，请私聊 /login。' };
+        }
+        if (Object.hasOwn(errors, e.message)) return { text: errors[e.message] };
+      }
+      console.warn('网站请求失败', e instanceof Error ? e.name : 'unknown');
+      return { text: '暂时无法确认网站操作结果，请稍后查看网站或刷新房间，避免重复操作。' };
+    }
+  }
+}
