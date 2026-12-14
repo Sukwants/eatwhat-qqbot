@@ -1,3 +1,4 @@
+import type { Delivery } from './outbox.ts';
 import { z } from 'zod';
 import type { Config } from './config.ts';
 
@@ -226,6 +227,18 @@ export class QQ {
   }
 
   async send(m: Message, reply: Reply, seq = 1) {
+    await this.deliver(m, { msg_id: m.id, msg_seq: seq }, reply);
+  }
+
+  push(group: string, reply: Reply) {
+    return this.deliver({ group }, undefined, reply);
+  }
+
+  private async deliver(
+    m: { group?: string; user?: string },
+    passive: { msg_id: string; msg_seq: number } | undefined,
+    reply: Reply,
+  ): Promise<Delivery> {
     const endpoint = m.group ? 'groups/' + m.group : 'users/' + m.user;
     let format: Format =
       this.config.QQ_KEYBOARD === 'true' && reply.buttons?.length ? 'keyboard' : 'inline';
@@ -238,7 +251,7 @@ export class QQ {
         signal: AbortSignal.timeout(6000),
         redirect: 'error',
         headers: { 'Content-Type': 'application/json', Authorization: 'QQBot ' + token },
-        body: JSON.stringify({ ...body, msg_id: m.id, msg_seq: seq }),
+        body: JSON.stringify({ ...body, ...passive }),
       });
       if (res.status === 401 && !renewed) {
         if (this.token?.value === token) this.token = undefined;
@@ -246,7 +259,12 @@ export class QQ {
         continue;
       }
       const data = (await res.json()) as { id?: string; code?: number };
-      if (res.ok && data.id && !data.code) return;
+      if (res.ok && data.id && !data.code) return 'sent';
+      if (!passive) {
+        if (Number(data.code) === 40034101) return 'removed';
+        if (Number(data.code) === 40034105 || res.status === 403) return 'denied';
+        if (Number(data.code) === 40034100 || res.status === 429) return 'limited';
+      }
       if (body.msg_type === 2 && richErrors.has(Number(data.code))) {
         format = format === 'keyboard' ? 'inline' : 'text';
         continue;
