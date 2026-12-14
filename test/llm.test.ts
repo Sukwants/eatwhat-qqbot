@@ -48,6 +48,22 @@ test('LLM 配置校验：支持同机内网地址，URL 与模型必须成对配
     }).success,
     false,
   );
+  assert.equal(
+    ConfigSchema.safeParse({
+      ...config,
+      LLM_BASE_URL: 'http://api.example.com/v1',
+      LLM_MODEL: 'gpt-4o-mini',
+    }).success,
+    false,
+  );
+  assert.equal(
+    ConfigSchema.safeParse({
+      ...config,
+      LLM_BASE_URL: 'https://api.example.com/v1',
+      LLM_MODEL: 'gpt-4o-mini',
+    }).success,
+    true,
+  );
 });
 
 test('启用群聊模型回复时仅放行群内 @ 本机器人的非指令文本，忽略无 @ 与私聊', () => {
@@ -207,7 +223,7 @@ test('LLM 并发上限保护与上游异常优雅降级', async () => {
   assert.match((await llm.reply(m('4'))).text, /吃什么/);
 });
 
-test('finish_reason 为 length 时即使以句号结尾也补省略号', async () => {
+test('finish_reason 为 length 时即使以句号结尾也补省略号，未闭合 think 块被清理', async () => {
   const c = llmConfig({ LLM_MAX_CHARS: 50 });
   const llm = new Llm(c, async () =>
     Response.json({
@@ -216,4 +232,13 @@ test('finish_reason 为 length 时即使以句号结尾也补省略号', async (
   );
   const reply = await llm.reply({ id: '1', user: 'u1', group: 'g1', text: 'hi', chat: true });
   assert.equal(reply.text, '第一句说完了。…');
+
+  const unclosed = new Llm(c, async () =>
+    Response.json({
+      choices: [{ finish_reason: 'length', message: { content: '<think>还在思考没说完' } }],
+    }),
+  );
+  const fallback = await unclosed.reply({ id: '2', user: 'u2', group: 'g1', text: 'hi', chat: true });
+  assert.ok(!fallback.text.includes('还在思考'));
+  assert.match(fallback.text, /吃什么/);
 });

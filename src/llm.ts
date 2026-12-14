@@ -45,6 +45,7 @@ function truncateChars(text: string, maxChars: number): string {
 function cleanReply(raw: string, maxChars: number): string {
   const stripped = raw
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<think>[\s\S]*$/gi, '')
     .replace(/\r\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();

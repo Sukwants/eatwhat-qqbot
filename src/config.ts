@@ -32,14 +32,11 @@ export const ConfigSchema = z
         .url()
         .refine((value) => {
           const url = new URL(value);
-          return (
-            ['http:', 'https:'].includes(url.protocol) &&
-            !url.search &&
-            !url.hash &&
-            !url.username &&
-            !url.password
-          );
-        }, '请填写 HTTP 或 HTTPS 模型接口基础地址（如 http://127.0.0.1:4000/v1）')
+          const isLoopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+          const allowedProtocol =
+            url.protocol === 'https:' || (url.protocol === 'http:' && isLoopback);
+          return allowedProtocol && !url.search && !url.hash && !url.username && !url.password;
+        }, '请填写 HTTPS 地址或本机回环 HTTP 地址（如 http://127.0.0.1:4000/v1）')
         .transform((value) => value.replace(/\/+$/, ''))
         .optional(),
     ),

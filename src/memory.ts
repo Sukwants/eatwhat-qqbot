@@ -112,6 +112,7 @@ export function quantizeEmbedding(vec: number[]): number[] {
 export function parseEvolutionOps(raw: string): MemoryOp[] {
   const cleaned = raw
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<think>[\s\S]*$/gi, '')
     .replace(/```[a-z]*\n?/gi, '')
     .replace(/```/g, '');
   const ops: MemoryOp[] = [];
