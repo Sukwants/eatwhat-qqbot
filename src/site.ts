@@ -5,6 +5,7 @@ export const codePattern = /^[A-HJ-NP-Z2-9]{4}$/;
 const count = z.int().nonnegative();
 const id = z.string().min(1);
 const member = z.object({
+  userId: id.optional(),
   username: id,
   region: z.string(),
   isHost: z.boolean(),
@@ -17,6 +18,7 @@ const member = z.object({
 
 export const RoomSchema = z
   .object({
+    roomId: id.optional(),
     code: z.string().regex(codePattern),
     version: count,
     hostUsername: id,
@@ -51,6 +53,7 @@ export type Room = z.infer<typeof RoomSchema>;
 
 export const GrantSchema = z
   .object({
+    userId: id.optional(),
     state: z.string().regex(/^[a-f0-9]{64}$/),
     accessToken: z.string().regex(/^[a-zA-Z0-9._~-]{32,1024}$/),
     expiresAt: z.iso.datetime(),
@@ -62,6 +65,7 @@ const PollSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('pending'), expiresAt: z.iso.datetime() }),
   z.object({
     status: z.literal('approved'),
+    userId: id.optional(),
     accessToken: GrantSchema.shape.accessToken,
     expiresAt: z.iso.datetime(),
   }),
@@ -121,6 +125,10 @@ export class Site {
     )
       throw new SiteError('UNSAFE_LINK');
     return { link: this.config.SITE_ORIGIN + url.pathname, expiry: Date.parse(expiresAt) };
+  }
+
+  async me(token: string) {
+    return z.object({ userId: id }).parse(await this.request('GET', '/me', undefined, token)).userId;
   }
 
   async revoke(token: string, key: string) {

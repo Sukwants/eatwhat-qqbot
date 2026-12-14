@@ -111,6 +111,7 @@ export class Authorizations {
     if (Date.parse(result.expiresAt) <= Date.now()) return this.finish(state, pending, 'expired');
     return this.finish(state, pending, {
       state,
+      ...(result.userId && { userId: result.userId }),
       accessToken: result.accessToken,
       expiresAt: result.expiresAt,
     });

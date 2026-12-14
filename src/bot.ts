@@ -1,4 +1,5 @@
 import { Authorizations, linkGuide } from './authorization.ts';
+import { Groups } from './groups.ts';
 import type { Llm } from './llm.ts';
 import type { Message, QQ, Reply } from './qq.ts';
 import { card, handleRoom, help, roomCommands } from './rooms.ts';
@@ -25,11 +26,13 @@ export class Bot {
   store: Store;
   site: Site;
   qq: QQ;
+  groups: Groups;
   auth: Authorizations;
   llm?: Llm;
   private groupQueues = new Map<string, Promise<void>>();
   constructor(store: Store, site: Site, qq: QQ, llm?: Llm) {
     this.store = store;
+    this.groups = new Groups(store);
     this.site = site;
     this.qq = qq;
     this.auth = new Authorizations(store, site, qq);
@@ -65,6 +68,7 @@ export class Bot {
     if (!this.store.get(k) || this.store.get<Grant>('token:' + m.user)?.state !== grant.state)
       return { text: '关联已过期，请重试。' };
     this.store.set(pair.identity, { user: m.user, state: grant.state }, Date.parse(grant.expiresAt));
+    this.groups.remember(pair.identity.split(':')[1], { user: m.user, state: grant.state });
     this.store.delete(k);
     return { text: '关联成功。现在可以回群使用机器人了，之前未执行的指令请重新发送。' };
   }
@@ -75,8 +79,7 @@ export class Bot {
 
   async ordered<T>(m: Message, work: () => Promise<T>): Promise<T> {
     const group = m.group;
-    if (!group || (m.text !== '吃什么' && m.text.toLowerCase() !== '/room'))
-      return work();
+    if (!group || (m.text !== '吃什么' && m.text.toLowerCase() !== '/room')) return work();
 
     // Serialize the lookup and mutation together, including explicit new rooms.
     const previous = this.groupQueues.get(group);
@@ -116,6 +119,7 @@ export class Bot {
   }
 
   async dispatch(m: Message, key: string): Promise<Reply> {
+    if (m.group) this.groups.register(m.group);
     if (m.chat && this.llm) return this.llm.reply(m);
     const parts = m.text.split(/\s+/);
     parts[0] = parts[0].toLowerCase();
@@ -138,6 +142,7 @@ export class Bot {
     const user = m.group ? alias?.user : m.user;
     const grant = user ? this.store.get<Grant>('token:' + user) : undefined;
     if (m.group && (!alias || grant?.state !== alias.state)) return this.pairPrompt(m);
+    if (m.group && alias) this.groups.remember(m.group, alias);
     try {
       if (cmd === '/login') {
         if (grant) return { text: '已绑定。如需切换账号，请先 /logout。\n' + linkGuide };
@@ -157,7 +162,8 @@ export class Bot {
                   ? '已取消待处理的授权，当前未绑定。'
                   : '尚未绑定或授权已过期，请私聊发送 /login。',
             };
-      if (cmd === '/status') return { text: '已绑定。发送 /room 创建房间，或 /help 查看指令。\n' + linkGuide };
+      if (cmd === '/status')
+        return { text: '已绑定。发送 /room 创建房间，或 /help 查看指令。\n' + linkGuide };
       if (cmd === '/link') return await this.pair(m, arg ?? '', grant);
       if (cmd === '/logout') {
         await this.site.revoke(grant.accessToken, key);

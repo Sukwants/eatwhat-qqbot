@@ -49,6 +49,18 @@ export class Store {
     return JSON.parse(Buffer.concat([cipher.update(blob.subarray(12, -16)), cipher.final()]).toString());
   }
 
+  entries<T>(prefix: string): [string, T][] {
+    const rows = this.db
+      .prepare('SELECT k FROM kv WHERE k GLOB ? AND expiry > ? ORDER BY rowid')
+      .all(prefix + '*', Date.now());
+    const result: [string, T][] = [];
+    for (const row of rows) {
+      const key = String(row.k);
+      const value = this.get<T>(key);
+      if (value !== undefined) result.push([key, value]);
+    }
+    return result;
+  }
   delete(k: string) {
     this.db.prepare('DELETE FROM kv WHERE k=?').run(k);
   }
