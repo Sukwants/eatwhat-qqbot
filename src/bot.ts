@@ -146,6 +146,25 @@ export class Bot {
     const parts = m.text.split(/\s+/);
     parts[0] = parts[0].toLowerCase();
     const [cmd, arg] = parts;
+    if (cmd === '/broadcast') {
+      if (!m.group) return { text: '请在群里使用 /broadcast。' };
+      const g = this.groups.register(m.group);
+      if (arg) {
+        if (m.role !== 'admin' && m.role !== 'owner') return { text: '仅群主和管理员可修改广播设置。' };
+        if (parts.length !== 2 || !['on', 'off'].includes(arg))
+          return { text: '请使用 /broadcast on 或 /broadcast off。' };
+        g.broadcast = arg === 'on';
+        if (!g.broadcast) delete g.invite;
+        this.groups.save(g);
+      }
+      return {
+        text:
+          '本群摇人广播已' +
+          (g.broadcast ? '开启' : '关闭') +
+          '。' +
+          (g.muted ? 'QQ 已禁止主动消息。' : ''),
+      };
+    }
     if (cmd === '/prefs')
       return {
         text: '本轮条件只在网站「我的」中设置个人缺省值（关联 Issue #8）。建房或首次加入时采用，已加入的房间不会被覆盖。群里用 /area 房间号 修改参与范围。',

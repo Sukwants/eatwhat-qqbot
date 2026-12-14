@@ -9,6 +9,7 @@ export type Message = {
   group?: string;
   text: string;
   chat?: boolean;
+  role?: string;
 };
 export type Button = [label: string, command: string, inline?: { line: number; label: string }];
 export type Reply = {
@@ -44,6 +45,7 @@ const event = z.object({
       user_openid: openid.optional(),
       member_openid: openid.optional(),
       union_openid: openid.or(z.literal('')).optional(),
+      member_role: z.string().optional(),
       bot: z.boolean().optional(),
     }),
   }),
@@ -95,6 +97,7 @@ export function parseMessage(payload: unknown, allowGroupChat = false): Message 
     user,
     group: grouped ? d.group_openid : undefined,
     union: d.author.union_openid || undefined,
+    ...(grouped && d.author.member_role ? { role: d.author.member_role } : {}),
     text: text.length > 256 ? '/help' : text,
   };
 }

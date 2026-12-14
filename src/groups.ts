@@ -43,6 +43,23 @@ export class Groups {
     return g;
   }
 
+  event(id: string, event: string, member?: string, union?: string) {
+    if (event === 'GROUP_DEL_ROBOT') return this.remove(id);
+    const g = this.register(id);
+    if (event === 'GROUP_MSG_REJECT' || event === 'GROUP_MSG_RECEIVE') {
+      g.muted = event === 'GROUP_MSG_REJECT';
+      if (g.muted) delete g.invite;
+      this.save(g);
+    }
+    // Record only a verified identity, never ordinary chat text.
+    if (member) {
+      const alias =
+        (union && this.store.get<Alias>('union:' + union)) ||
+        this.store.get<Alias>('group:' + id + ':' + member);
+      if (alias && this.grant(alias)) this.remember(id, alias);
+    }
+  }
+
   remove(id: string) {
     this.store.delete(this.key(id));
     this.store.delete('active-room:' + this.store.hash(id));

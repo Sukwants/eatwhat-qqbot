@@ -11,12 +11,28 @@ const frame = z.object({
   d: z.unknown().optional(),
 });
 const hello = z.object({ heartbeat_interval: z.int().positive().max(2_147_483_647) });
+const groupEvents = new Set([
+  'GROUP_ADD_ROBOT',
+  'GROUP_DEL_ROBOT',
+  'GROUP_MSG_REJECT',
+  'GROUP_MSG_RECEIVE',
+  'GROUP_MESSAGE_CREATE',
+  'GROUP_AT_MESSAGE_CREATE',
+]);
+const identifier = z.string().regex(/^[\w-]{1,128}$/);
+const groupData = z.object({
+  group_openid: identifier,
+  author: z
+    .object({ member_openid: identifier.optional(), union_openid: z.string().optional() })
+    .optional(),
+});
 const ready = z.object({ session_id: z.string().min(1) });
 
 export type GatewayOptions = {
   open?: (url: string) => WebSocket;
   retryDelay?: (attempt: number) => number;
   allowGroupChat?: boolean;
+  onGroup?: (group: string, event: string, member?: string, union?: string) => void;
 };
 
 function backoff(attempt: number) {
@@ -145,6 +161,16 @@ export class Gateway {
             }
             if (!this.session) throw new Error('Missing session');
             // QQ replays events before RESUMED. Advance only after the inbox has persisted the job.
+            if (packet.t && groupEvents.has(packet.t) && this.options.onGroup) {
+              const group = groupData.safeParse(packet.d);
+              if (group.success)
+                this.options.onGroup(
+                  group.data.group_openid,
+                  packet.t,
+                  group.data.author?.member_openid,
+                  group.data.author?.union_openid,
+                );
+            }
             const message = parseMessage(packet, this.options.allowGroupChat);
             if (message) this.receive(message);
             this.session.seq = Math.max(this.session.seq, packet.s);

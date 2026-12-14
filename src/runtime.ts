@@ -8,6 +8,7 @@ export function startBot(bot: Bot, options?: GatewayOptions) {
   const stopSync = new RoomSync(bot).start();
   const gateway = new Gateway(bot.qq, (message) => inbox.receive(message), {
     ...options,
+    onGroup: (group, event, member, union) => bot.groups.event(group, event, member, union),
     allowGroupChat: Boolean(bot.llm) && (options?.allowGroupChat ?? true),
   });
   inbox.resume();

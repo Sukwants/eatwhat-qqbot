@@ -11,6 +11,7 @@ export const help: Reply = {
     '/ready ABCD 或 /unready ABCD（非房主会退出）。',
     '/area ABCD 查看和修改参与范围，/prefs 查看网站设置说明。',
     '房主用 /draw ABCD 逐步抽大区和饭店，也可 /redraw ABCD 或 /redrawarea ABCD。',
+    '/broadcast 查看摇人广播，群管理员可用 /broadcast on 或 off。',
     '请把 ABCD 换成实际房间号。',
   ].join('\n'),
   buttons: [
