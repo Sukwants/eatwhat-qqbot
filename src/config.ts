@@ -45,6 +45,7 @@ export const ConfigSchema = z
     ),
     LLM_API_KEY: optionalString(),
     LLM_MODEL: optionalString(),
+    LLM_EMBEDDING_MODEL: optionalString(),
     LLM_SYSTEM_PROMPT: optionalString(),
     LLM_MAX_TOKENS: optionalInt(16, 4096, 512),
     LLM_MAX_CHARS: optionalInt(32, 2000, 300),
@@ -53,6 +54,8 @@ export const ConfigSchema = z
     LLM_GROUP_LIMIT: optionalInt(1, 500, 20),
     LLM_WINDOW_SEC: optionalInt(10, 86400, 60),
     LLM_MAX_CONCURRENCY: optionalInt(1, 20, 3),
+    LLM_MEMORY: z.preprocess(emptyToUndefined, z.enum(['true', 'false']).default('false')),
+    LLM_MEMORY_BATCH: optionalInt(1, 20, 4),
   })
   .refine((c) => c.SITE_SHARED_SECRET !== c.BOT_STORAGE_KEY, '本地密钥与共享密钥必须不同')
   .refine(

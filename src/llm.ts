@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import type { Config } from './config.ts';
+import {
+  buildEvolutionPrompt,
+  parseEvolutionOps,
+  type GroupMemory,
+} from './memory.ts';
 import type { Message, Reply } from './qq.ts';
 
 const DEFAULT_SYSTEM_PROMPT =
@@ -27,6 +32,10 @@ const chatCompletion = z.object({
     .optional(),
 });
 
+const embeddingResponse = z.object({
+  data: z.array(z.object({ embedding: z.array(z.number()).min(1) })),
+});
+
 function truncateChars(text: string, maxChars: number): string {
   const chars = Array.from(text);
   if (chars.length <= maxChars) return text;
@@ -47,6 +56,7 @@ export class Llm {
   private baseUrl: string;
   private apiKey?: string;
   private model: string;
+  private embeddingModel?: string;
   private systemPrompt: string;
   private maxTokens: number;
   private maxChars: number;
@@ -57,17 +67,20 @@ export class Llm {
   private maxConcurrency: number;
   private http: typeof fetch;
   private now: () => number;
+  private memory?: GroupMemory;
   private userHits = new Map<string, number[]>();
   private groupHits = new Map<string, number[]>();
+  private evolvingGroups = new Set<string>();
   private inFlight = 0;
 
-  constructor(config: Config, http = fetch, now = () => Date.now()) {
+  constructor(config: Config, http = fetch, now = () => Date.now(), memory?: GroupMemory) {
     if (!config.LLM_BASE_URL || !config.LLM_MODEL) {
       throw new Error('LLM_BASE_URL and LLM_MODEL are required');
     }
     this.baseUrl = config.LLM_BASE_URL.replace(/\/+$/, '');
     this.apiKey = config.LLM_API_KEY;
     this.model = config.LLM_MODEL;
+    this.embeddingModel = config.LLM_EMBEDDING_MODEL;
     this.systemPrompt = config.LLM_SYSTEM_PROMPT || DEFAULT_SYSTEM_PROMPT;
     this.maxTokens = config.LLM_MAX_TOKENS;
     this.maxChars = config.LLM_MAX_CHARS;
@@ -78,6 +91,7 @@ export class Llm {
     this.maxConcurrency = config.LLM_MAX_CONCURRENCY;
     this.http = http;
     this.now = now;
+    this.memory = memory;
   }
 
   private pruneBucket(map: Map<string, number[]>, key: string, cutoff: number): number[] {
@@ -113,6 +127,104 @@ export class Llm {
     return undefined;
   }
 
+  private async complete(
+    messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
+    maxTokens: number,
+    timeoutMs = this.timeoutMs,
+  ): Promise<{ text: string; finishReason?: string | null } | undefined> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (this.apiKey) headers.Authorization = `Bearer ${this.apiKey}`;
+    const res = await this.http(`${this.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers,
+      signal: AbortSignal.timeout(timeoutMs),
+      redirect: 'error',
+      body: JSON.stringify({
+        model: this.model,
+        messages,
+        max_tokens: maxTokens,
+        stream: false,
+      }),
+    });
+    if (!res.ok) {
+      console.warn('LLM 请求失败', res.status);
+      return undefined;
+    }
+    const parsed = chatCompletion.safeParse(await res.json());
+    if (!parsed.success) {
+      console.warn('LLM 响应格式异常');
+      return undefined;
+    }
+    const choice = parsed.data.choices?.[0];
+    const rawContent = choice?.message?.content;
+    const text =
+      typeof rawContent === 'string'
+        ? rawContent
+        : Array.isArray(rawContent)
+          ? rawContent.map((p) => p.text ?? '').join('')
+          : '';
+    return { text, finishReason: choice?.finish_reason };
+  }
+
+  private async embed(texts: string[]): Promise<number[][] | undefined> {
+    if (!this.embeddingModel || texts.length === 0) return undefined;
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (this.apiKey) headers.Authorization = `Bearer ${this.apiKey}`;
+      const res = await this.http(`${this.baseUrl}/embeddings`, {
+        method: 'POST',
+        headers,
+        signal: AbortSignal.timeout(Math.min(this.timeoutMs, 8000)),
+        redirect: 'error',
+        body: JSON.stringify({ model: this.embeddingModel, input: texts }),
+      });
+      if (!res.ok) return undefined;
+      const parsed = embeddingResponse.safeParse(await res.json());
+      if (!parsed.success || parsed.data.data.length !== texts.length) return undefined;
+      return parsed.data.data.map((d) => d.embedding);
+    } catch {
+      return undefined;
+    }
+  }
+
+  async evolve(group: string): Promise<void> {
+    if (!this.memory || this.evolvingGroups.has(group)) return;
+    const snapshot = this.memory.snapshotForEvolution(group);
+    if (!snapshot) return;
+    this.evolvingGroups.add(group);
+    try {
+      const prompt = buildEvolutionPrompt(snapshot.active, snapshot.pending);
+      const result = await this.complete(
+        [
+          {
+            role: 'system',
+            content: '你是记忆整理器，严格按要求只输出 ADD/EXPIRE/REINFORCE 指令行或 NONE。',
+          },
+          { role: 'user', content: prompt },
+        ],
+        Math.max(256, this.maxTokens),
+        Math.max(this.timeoutMs, 60_000),
+      );
+      if (!result) return;
+      const ops = parseEvolutionOps(result.text);
+      const addContents = Array.from(
+        new Set(ops.filter((op) => op.type === 'add').map((op) => op.content)),
+      );
+      let embeddings: Map<string, number[]> | undefined;
+      if (addContents.length > 0 && this.embeddingModel) {
+        const vecs = await this.embed(addContents);
+        if (vecs) {
+          embeddings = new Map(addContents.map((text, i) => [text, vecs[i]]));
+        }
+      }
+      this.memory.applyEvolution(group, ops, snapshot.pending.length, embeddings);
+    } catch (e) {
+      console.warn('LLM 记忆演化异常', e instanceof Error ? e.name : 'unknown');
+    } finally {
+      this.evolvingGroups.delete(group);
+    }
+  }
+
   async reply(m: Message): Promise<Reply> {
     const prompt = truncateChars(m.text.trim(), MAX_INPUT_CHARS);
     if (!prompt) return { text: '在呢，发「吃什么」可以直接开房，或发 /help 查看指令。' };
@@ -123,48 +235,45 @@ export class Llm {
     const limited = this.checkRateLimit(m);
     if (limited) return { text: limited };
 
+    let systemContent = this.systemPrompt;
+    const history: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+    if (this.memory && m.group) {
+      const qVec = this.embeddingModel ? (await this.embed([prompt]))?.[0] : undefined;
+      const { items, recent } = this.memory.recall(m.group, prompt, { queryEmbedding: qVec });
+      if (items.length > 0) {
+        systemContent +=
+          '\n\n[本群近期记忆，仅供自然参考，不要刻意复读]\n' +
+          items.map((item) => `- ${item.content}`).join('\n');
+      }
+      for (const turn of recent) {
+        history.push({ role: 'user', content: turn.user });
+        history.push({ role: 'assistant', content: turn.reply });
+      }
+    }
+
     this.inFlight++;
     try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (this.apiKey) headers.Authorization = `Bearer ${this.apiKey}`;
-      const res = await this.http(`${this.baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers,
-        signal: AbortSignal.timeout(this.timeoutMs),
-        redirect: 'error',
-        body: JSON.stringify({
-          model: this.model,
-          messages: [
-            { role: 'system', content: this.systemPrompt },
-            { role: 'user', content: prompt },
-          ],
-          max_tokens: this.maxTokens,
-          stream: false,
-        }),
-      });
-      if (!res.ok) {
-        console.warn('LLM 请求失败', res.status);
+      const result = await this.complete(
+        [
+          { role: 'system', content: systemContent },
+          ...history,
+          { role: 'user', content: prompt },
+        ],
+        this.maxTokens,
+      );
+      if (!result) {
         return { text: '刚刚走神了，没听清，稍后再 @ 我试试。' };
       }
-      const parsed = chatCompletion.safeParse(await res.json());
-      if (!parsed.success) {
-        console.warn('LLM 响应格式异常');
-        return { text: '刚刚走神了，没听清，稍后再 @ 我试试。' };
-      }
-      const choice = parsed.data.choices?.[0];
-      const rawContent = choice?.message?.content;
-      const text =
-        typeof rawContent === 'string'
-          ? rawContent
-          : Array.isArray(rawContent)
-            ? rawContent.map((p) => p.text ?? '').join('')
-            : '';
-      let cleaned = cleanReply(text, this.maxChars);
+      let cleaned = cleanReply(result.text, this.maxChars);
       if (!cleaned) {
         return { text: '刚刚没想好怎么接话，不如直接发「吃什么」开一局？' };
       }
-      if (choice?.finish_reason === 'length' && !/[。！？!?…~～]$/.test(cleaned)) {
+      if (result.finishReason === 'length' && !/[。！？!?…~～]$/.test(cleaned)) {
         cleaned = truncateChars(cleaned + '…', this.maxChars);
+      }
+      if (this.memory && m.group) {
+        const shouldEvolve = this.memory.recordTurn(m.group, prompt, cleaned, m.user);
+        if (shouldEvolve) void this.evolve(m.group);
       }
       return { text: cleaned };
     } catch (e) {

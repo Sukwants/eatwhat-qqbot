@@ -94,10 +94,12 @@ npm run demo
 | QQ_KEYBOARD | 默认 false，使用 Markdown 内联指令。 |
 | LLM_BASE_URL、LLM_MODEL | 可选，需同时配置。启用群内 `@机器人` 非指令发言的 OpenAI 兼容模型回复（支持同机 `http://127.0.0.1:4000/v1` 或 `https://.../v1`）。 |
 | LLM_API_KEY | 可选。模型接口 Bearer 密钥。 |
+| LLM_EMBEDDING_MODEL | 可选。启用记忆时用于语义召回的 OpenAI 兼容嵌入模型（如 `bge-small-zh-v1.5`）；未配置或调用失败时自动降级为 2-gram 匹配。 |
 | LLM_SYSTEM_PROMPT | 可选。自定义系统提示词。 |
 | LLM_MAX_TOKENS、LLM_MAX_CHARS | 可选。上游 `max_tokens`（默认 512）与本地回复字符截断上限（默认 300）。 |
 | LLM_TIMEOUT_MS | 可选。模型请求超时毫秒数（默认 25000，范围 1000–60000）。 |
 | LLM_USER_LIMIT、LLM_GROUP_LIMIT、LLM_WINDOW_SEC、LLM_MAX_CONCURRENCY | 可选。单用户（默认 5）与单群（默认 20）在滑动窗口（默认 60 秒）内的请求限流，以及最大并发数（默认 3）。 |
+| LLM_MEMORY、LLM_MEMORY_BATCH | 可选。`LLM_MEMORY=true` 开启按群隔离的时序+遗忘曲线演化记忆（默认 `false`），每累积 `LLM_MEMORY_BATCH`（默认 4）轮对话后台异步演化。 |
 
 ### 同机部署
 
@@ -113,6 +115,8 @@ SITE_API_ORIGIN=http://127.0.0.1:3000
 ### 可选群聊模型回复
 
 同时配置 `LLM_BASE_URL` 与 `LLM_MODEL` 后，群内 `@机器人` 发送的非斜杠、非「吃什么」文本将调用 OpenAI 兼容的 `/chat/completions` 接口生成简短回复；未 `@` 的普通群消息与私聊普通文本依然忽略，且无需绑定网站账号、不透传任何网站令牌。内置单用户/单群滑动窗口限流、并发上限、输入输出长度截断与超时降级；未配置时行为与默认完全一致。
+
+如需群内多轮接话与长期口味/群梗记忆，可额外设置 `LLM_MEMORY=true`（按群加密存于现有 SQLite，支持艾宾浩斯遗忘曲线衰减、间隔强化、时序失效与后台异步演化；可选配置 `LLM_EMBEDDING_MODEL` 开启语义向量召回，故障时自动降级回 2-gram）。
 
 ## 运行边界
 
