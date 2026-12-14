@@ -1,4 +1,5 @@
 import { Authorizations, linkGuide } from './authorization.ts';
+import type { Llm } from './llm.ts';
 import type { Message, QQ, Reply } from './qq.ts';
 import { card, handleRoom, help, roomCommands } from './rooms.ts';
 import { type Grant, Site, SiteError } from './site.ts';
@@ -25,12 +26,14 @@ export class Bot {
   site: Site;
   qq: QQ;
   auth: Authorizations;
+  llm?: Llm;
   private groupQueues = new Map<string, Promise<void>>();
-  constructor(store: Store, site: Site, qq: QQ) {
+  constructor(store: Store, site: Site, qq: QQ, llm?: Llm) {
     this.store = store;
     this.site = site;
     this.qq = qq;
     this.auth = new Authorizations(store, site, qq);
+    this.llm = llm;
   }
 
   private identity(m: Message) {
@@ -113,6 +116,7 @@ export class Bot {
   }
 
   async dispatch(m: Message, key: string): Promise<Reply> {
+    if (m.chat && this.llm) return this.llm.reply(m);
     const parts = m.text.split(/\s+/);
     parts[0] = parts[0].toLowerCase();
     const [cmd, arg] = parts;
