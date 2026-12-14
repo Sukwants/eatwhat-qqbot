@@ -7,6 +7,7 @@ export type Message = {
   union?: string;
   group?: string;
   text: string;
+  chat?: boolean;
 };
 export type Button = [label: string, command: string, inline?: { line: number; label: string }];
 export type Reply = {
@@ -47,7 +48,7 @@ const event = z.object({
   }),
 });
 
-export function parseMessage(payload: unknown): Message | undefined {
+export function parseMessage(payload: unknown, allowGroupChat = false): Message | undefined {
   const parsed = event.safeParse(payload);
   if (!parsed.success) return;
   const { t, d } = parsed.data;
@@ -55,8 +56,10 @@ export function parseMessage(payload: unknown): Message | undefined {
   const user = grouped ? d.author.member_openid : d.author.user_openid;
   let text = d.content.trim();
   if (d.author.bot || !user || (grouped && !d.group_openid)) return;
+  let addressed = false;
   if (grouped) {
     const self = d.mentions?.find((m) => m.is_you && m.scope !== 'all');
+    addressed = t === 'GROUP_AT_MESSAGE_CREATE' || Boolean(self);
     if (t === 'GROUP_MESSAGE_CREATE' && !self && text !== '吃什么') return;
     const tag = /^<@!?([\w-]+)>/.exec(text);
     if (tag) {
@@ -73,7 +76,19 @@ export function parseMessage(payload: unknown): Message | undefined {
       }
     }
   }
-  if (!text.startsWith('/') && !(grouped && text === '吃什么')) return;
+  if (!text.startsWith('/') && !(grouped && text === '吃什么')) {
+    if (allowGroupChat && grouped && addressed && text.length > 0) {
+      return {
+        id: d.id,
+        user,
+        group: d.group_openid,
+        union: d.author.union_openid || undefined,
+        text: Array.from(text).slice(0, 500).join(''),
+        chat: true,
+      };
+    }
+    return;
+  }
   return {
     id: d.id,
     user,

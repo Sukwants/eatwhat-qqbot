@@ -4,7 +4,10 @@ import { Inbox } from './inbox.ts';
 
 export function startBot(bot: Bot, options?: GatewayOptions) {
   const inbox = new Inbox(bot);
-  const gateway = new Gateway(bot.qq, (message) => inbox.receive(message), options);
+  const gateway = new Gateway(bot.qq, (message) => inbox.receive(message), {
+    allowGroupChat: Boolean(bot.llm),
+    ...options,
+  });
   inbox.resume();
   gateway.start();
 

@@ -16,6 +16,7 @@ const ready = z.object({ session_id: z.string().min(1) });
 export type GatewayOptions = {
   open?: (url: string) => WebSocket;
   retryDelay?: (attempt: number) => number;
+  allowGroupChat?: boolean;
 };
 
 function backoff(attempt: number) {
@@ -144,7 +145,7 @@ export class Gateway {
             }
             if (!this.session) throw new Error('Missing session');
             // QQ replays events before RESUMED. Advance only after the inbox has persisted the job.
-            const message = parseMessage(packet);
+            const message = parseMessage(packet, this.options.allowGroupChat);
             if (message) this.receive(message);
             this.session.seq = Math.max(this.session.seq, packet.s);
             if (packet.t === 'READY' || packet.t === 'RESUMED') {

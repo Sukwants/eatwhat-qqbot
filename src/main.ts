@@ -1,5 +1,6 @@
 import { Bot } from './bot.ts';
 import { ConfigSchema } from './config.ts';
+import { Llm } from './llm.ts';
 import { QQ } from './qq.ts';
 import { startBot } from './runtime.ts';
 import { Site } from './site.ts';
@@ -14,7 +15,8 @@ if (!config.success) {
   process.exit(1);
 }
 const c = config.data;
-const bot = new Bot(new Store(c), new Site(c), new QQ(c));
+const llm = c.LLM_BASE_URL && c.LLM_MODEL ? new Llm(c) : undefined;
+const bot = new Bot(new Store(c), new Site(c), new QQ(c), llm);
 const stop = startBot(bot);
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, stop);
