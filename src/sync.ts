@@ -1,6 +1,7 @@
 import { Broadcasts } from './broadcast.ts';
 import type { Bot } from './bot.ts';
 import { listen, type Event } from './events.ts';
+import { refreshAnnouncement } from './inbox.ts';
 import { Outbox } from './outbox.ts';
 import { card } from './rooms.ts';
 import { SiteError } from './site.ts';
@@ -75,7 +76,11 @@ export class RoomSync {
           groups.save(g);
         }
         if (room.version > b.version && !g.muted) {
-          this.outbox.enqueue(g.id, b.roomId, room.version, card(room, site.config.SITE_ORIGIN));
+          const reply = card(room, site.config.SITE_ORIGIN);
+          if (refreshAnnouncement(store, g.id, reply)) {
+            b.version = room.version;
+            groups.save(g);
+          } else this.outbox.enqueue(g.id, b.roomId, room.version, reply);
         }
       });
     }

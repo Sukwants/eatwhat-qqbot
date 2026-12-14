@@ -89,3 +89,17 @@ test('相同房号不同生命周期的关闭不影响当前绑定', async () =>
   });
   assert.ok(f.bot.groups.get('g1')?.binding);
 });
+
+test('抽区发生在复读后的等待期间，只更新待发的第一张卡片', async () => {
+  const f = await setup();
+  const expiry = Date.now() + 30000;
+  const reply = await f.group('/room');
+  f.store.set('announcement:' + f.store.hash('g1'), 'first', expiry);
+  f.store.set('job:first', { reply, expiry }, expiry);
+  f.room.version++;
+  f.room.drawState.lockedGroupId = 'g-campus';
+  f.update('room.group_drawn');
+  await f.sync.tick();
+  assert.equal(f.store.entries('push:').length, 0);
+  assert.match(f.store.get<{ reply: { text: string } }>('job:first')!.reply.text, /抽中大区/);
+});

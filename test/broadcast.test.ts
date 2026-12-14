@@ -80,3 +80,15 @@ test('关闭的房间撤销尚未发送的邀请', async () => {
   await f.sync.outbox.drain();
   assert.equal(f.sent.length, 0);
 });
+
+test('卡片发送过程中房间关闭，取消跟发和邀请', async () => {
+  const f = await setup();
+  f.sync.receive(f.event);
+  await f.sync.tick();
+  f.bot.qq.push = async () => {
+    f.sync.receive({ ...f.event, type: 'room.closed' });
+    return 'sent';
+  };
+  await f.sync.outbox.drain();
+  assert.equal(f.groups.get('g1')?.invite, undefined);
+});

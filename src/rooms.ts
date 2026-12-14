@@ -217,10 +217,9 @@ export async function handleRoom(
     const groupIds = selection(r, args[0]);
     if (!groupIds?.length) return { text: `请至少选一个有效编号。用 /area ${code} 查看列表。` };
     const updated = await change('/groups', { groupIds });
+    if (updated.drawState.lockedGroupId || updated.resultRestaurant) return show(updated);
     observe?.(updated);
-    return updated.drawState.lockedGroupId || updated.resultRestaurant
-      ? show(updated)
-      : areaMenu(updated);
+    return areaMenu(updated);
   }
   const action =
     cmd === '/draw' ? (r.resultRestaurant ? '查看' : started ? '/drawplace' : '/drawarea') : cmd;

@@ -25,6 +25,8 @@ export class Broadcasts {
     const key = 'broadcast:' + db.hash(event.roomId);
     if (event.type === 'room.closed' || event.type === 'room.restaurant_drawn') {
       db.delete(key);
+      // In-flight card requests must not make a finished room joinable again.
+      db.set('ended:' + db.hash(event.roomId), true, Date.now() + 300000);
       for (const g of this.groups.all()) {
         if (g.invite?.roomId === event.roomId) {
           delete g.invite;

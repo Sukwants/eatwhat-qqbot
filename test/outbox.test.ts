@@ -26,3 +26,24 @@ test('主动发送省略被动回复字段，无权限不影响其他群，已�
   assert.equal(f.bot.groups.get('g3')?.binding?.version, 2);
   assert.equal(f.store.entries('push:').length, 0);
 });
+
+test('按分钟限制主动消息，重建队列后仍遵守限额', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const f = fixture();
+  const groups = f.bot.groups;
+  const g = groups.register('g1');
+  g.binding = { code: 'AB23', roomId: 'r', version: 1 };
+  groups.save(g);
+  const q = new Outbox(groups, f.bot.qq);
+  for (let version = 2; version <= 22; version++) {
+    q.enqueue(g.id, 'r', version, { text: 'v' + version });
+    await q.drain();
+  }
+  assert.equal(f.sent.length, 20);
+  const next = new Outbox(groups, f.bot.qq);
+  await next.drain();
+  assert.equal(f.sent.length, 20);
+  t.mock.timers.tick(60001);
+  await next.drain();
+  assert.equal(f.sent.length, 21);
+});

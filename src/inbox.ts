@@ -1,7 +1,19 @@
+import type { Store } from './store.ts';
 import type { Bot } from './bot.ts';
 import type { Message, Reply } from './qq.ts';
 
 type Job = { message: Message; expiry: number; reply?: Reply; attempts: number; due?: number };
+
+// A web update may arrive between the echo and the scheduled first card.
+export function refreshAnnouncement(db: Store, group: string, reply: Reply) {
+  const first = db.get<string>('announcement:' + db.hash(group));
+  if (!first) return false;
+  const job = db.get<Job>('job:' + first);
+  if (job?.reply?.groupRoom !== 'created' || job.reply.link?.[1] !== reply.link?.[1]) return false;
+  job.reply = { ...reply, groupRoom: 'created' };
+  db.set('job:' + first, job, job.expiry);
+  return true;
+}
 
 // Persist before advancing the gateway sequence. Cache the actual reply so a send retry never redraws.
 export class Inbox {
@@ -110,7 +122,17 @@ export class Inbox {
       this.schedule(key, job.due - Date.now());
       return;
     }
-    if (slot && job.due && db.get(slot) === key) db.delete(slot);
+    if (slot && job.due && db.get(slot) === key) {
+      db.delete(slot);
+      const current = this.bot.groups.get(m.group!)?.binding;
+      if (
+        !current ||
+        job.reply.link?.[1] !== this.bot.site.config.SITE_ORIGIN + '/room/' + current.code
+      ) {
+        db.delete(k);
+        return;
+      }
+    }
     job.attempts++;
     db.set(k, job, job.expiry);
     try {

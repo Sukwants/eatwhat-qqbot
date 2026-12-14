@@ -62,6 +62,7 @@ export class Outbox {
     this.db.delete(key);
     const result = await this.qq.push(job.group, job.reply).catch(() => 'failed');
     if (result === 'removed') this.groups.remove(job.group);
+    if (this.db.get('ended:' + this.db.hash(job.roomId))) return;
     if (result === 'limited' && ++job.attempts < 3) {
       this.db.set(key, { ...job, due: Date.now() + 30000 }, job.expires);
     }
@@ -99,7 +100,16 @@ export class Outbox {
     try {
       for (const [key, job] of this.db.entries<Job>('push:')) {
         const now = Date.now();
-        if (job.due > now || job.expires <= now || !this.db.get(key)) continue;
+        // Another request can replace a queued card while an earlier group is being sent.
+        const active = this.db.get<Job>(key);
+        if (
+          !active ||
+          active.roomId !== job.roomId ||
+          active.version !== job.version ||
+          active.due > now ||
+          active.expires <= now
+        )
+          continue;
         if (job.invitation) {
           await this.deliverInvitation(key, job);
           continue;
@@ -114,7 +124,7 @@ export class Outbox {
         if (result === 'removed') this.groups.remove(g.id);
         const current = this.db.get<Job>(key);
         if (current?.roomId !== job.roomId || current.version !== job.version) continue;
-        if (result === 'sent') {
+        if (result === 'sent' || result === 'denied') {
           const latest = this.groups.get(g.id);
           if (latest?.binding?.roomId === job.roomId) {
             latest.binding.version = Math.max(latest.binding.version, job.version);
