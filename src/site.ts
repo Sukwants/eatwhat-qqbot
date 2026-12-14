@@ -127,6 +127,37 @@ export class Site {
     return { link: this.config.SITE_ORIGIN + url.pathname, expiry: Date.parse(expiresAt) };
   }
 
+  async events(cursor: number | undefined, signal: AbortSignal) {
+    const origin = this.config.SITE_API_ORIGIN ?? this.config.SITE_ORIGIN;
+    const response = await this.http(origin + '/api/bot/v1/events', {
+      signal,
+      redirect: 'error',
+      cache: 'no-store',
+      headers: {
+        'X-Bot-Secret': this.config.SITE_SHARED_SECRET,
+        Accept: 'text/event-stream',
+        ...(cursor === undefined ? {} : { 'Last-Event-ID': String(cursor) }),
+      },
+    });
+    if (
+      !response.ok ||
+      !response.body ||
+      !response.headers.get('content-type')?.startsWith('text/event-stream')
+    ) {
+      await response.body?.cancel();
+      throw new SiteError('EVENT_STREAM');
+    }
+    return response.body;
+  }
+
+  async snapshot(roomId: string) {
+    const data = await this.request('GET', '/events/rooms/' + encodeURIComponent(roomId));
+    const { room } = z.object({ room: RoomSchema }).parse(data);
+    if (!room.roomId || (room.roomId !== roomId && room.code !== roomId))
+      throw new SiteError('ROOM_MISMATCH');
+    return room;
+  }
+
   async me(token: string) {
     return z.object({ userId: id }).parse(await this.request('GET', '/me', undefined, token)).userId;
   }
