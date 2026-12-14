@@ -177,13 +177,13 @@ test('Embedding 语义召回、语义去重与失败自动降级到 2-gram', asy
   assert.match(lastSystem, /yxr最近上火不能吃辣/);
   assert.ok(!lastSystem.includes('sgc下雨不想出门'));
 
-  // 反义高余弦句（如“不能吃辣” vs “能吃辣”）不应被向量去重误吞并
+  // 反义短句（如“能吃辣” vs “不能吃辣”）不应被去重误吞并
   const beforeCount = mem.load('g1').items.length;
   mem.applyEvolution(
     'g1',
-    [{ type: 'add', importance: 7, content: 'yxr上火好了能吃辣' }],
+    [{ type: 'add', importance: 7, content: '能吃辣' }],
     0,
-    new Map([['yxr上火好了能吃辣', [0.95, 0.3, 0]]]),
+    new Map([['能吃辣', [0.95, 0.3, 0]]]),
   );
   assert.equal(mem.load('g1').items.length, beforeCount + 1);
 
@@ -191,4 +191,56 @@ test('Embedding 语义召回、语义去重与失败自动降级到 2-gram', asy
   embedFails = true;
   await llm.reply({ id: '3', user: 'fwj', group: 'g1', text: 'yxr今天能吃辣吗', chat: true });
   assert.match(lastSystem, /yxr最近上火不能吃辣/);
+});
+
+test('并发配额覆盖 embed() 等待期与后台 evolve() 演化', async () => {
+  const now = Date.now();
+  const c = ConfigSchema.parse({
+    ...config,
+    LLM_BASE_URL: 'http://127.0.0.1:4000/v1',
+    LLM_MODEL: 'test-model',
+    LLM_EMBEDDING_MODEL: 'bge-small-zh-v1.5',
+    LLM_MEMORY: 'true',
+    LLM_MEMORY_BATCH: 10,
+    LLM_MAX_CONCURRENCY: 1,
+  });
+  const store = new Store(c);
+  const mem = new GroupMemory(store, { now: () => now, batchSize: 10 });
+  const embedGate = Promise.withResolvers<void>();
+  const evolveGate = Promise.withResolvers<void>();
+  let phase: 'embed' | 'evolve' = 'embed';
+
+  const llm = new Llm(
+    c,
+    async (input, init) => {
+      const url = String(input);
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      if (url.endsWith('/embeddings')) {
+        if (phase === 'embed') await embedGate.promise;
+        return Response.json({ data: (body.input as string[]).map(() => ({ embedding: [1, 0] })) });
+      }
+      if (body.messages[0].content.includes('记忆整理器')) {
+        if (phase === 'evolve') await evolveGate.promise;
+        return Response.json({ choices: [{ message: { content: 'NONE' } }] });
+      }
+      return Response.json({ choices: [{ message: { content: 'ok' } }] });
+    },
+    () => now,
+    mem,
+  );
+
+  // 1) embed() 等待期间已占坑，第二个请求应被并发上限拒绝
+  const first = llm.reply({ id: '1', user: 'u1', group: 'g1', text: '你好', chat: true });
+  const second = await llm.reply({ id: '2', user: 'u2', group: 'g1', text: '嗨', chat: true });
+  assert.match(second.text, /正在回复/);
+  embedGate.resolve();
+  assert.equal((await first).text, 'ok');
+
+  // 2) evolve() 进行期间也占用同一个并发配额
+  phase = 'evolve';
+  const evo = llm.evolve('g1');
+  const third = await llm.reply({ id: '3', user: 'u3', group: 'g1', text: '在吗', chat: true });
+  assert.match(third.text, /正在回复/);
+  evolveGate.resolve();
+  await evo;
 });

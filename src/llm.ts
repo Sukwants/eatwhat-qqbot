@@ -189,9 +189,11 @@ export class Llm {
 
   async evolve(group: string): Promise<void> {
     if (!this.memory || this.evolvingGroups.has(group)) return;
+    if (this.inFlight >= this.maxConcurrency) return;
     const snapshot = this.memory.snapshotForEvolution(group);
     if (!snapshot) return;
     this.evolvingGroups.add(group);
+    this.inFlight++;
     try {
       const prompt = buildEvolutionPrompt(snapshot.active, snapshot.pending);
       const result = await this.complete(
@@ -221,6 +223,7 @@ export class Llm {
     } catch (e) {
       console.warn('LLM 记忆演化异常', e instanceof Error ? e.name : 'unknown');
     } finally {
+      this.inFlight--;
       this.evolvingGroups.delete(group);
     }
   }
@@ -235,24 +238,25 @@ export class Llm {
     const limited = this.checkRateLimit(m);
     if (limited) return { text: limited };
 
-    let systemContent = this.systemPrompt;
-    const history: Array<{ role: 'user' | 'assistant'; content: string }> = [];
-    if (this.memory && m.group) {
-      const qVec = this.embeddingModel ? (await this.embed([prompt]))?.[0] : undefined;
-      const { items, recent } = this.memory.recall(m.group, prompt, { queryEmbedding: qVec });
-      if (items.length > 0) {
-        systemContent +=
-          '\n\n[本群近期记忆，仅供自然参考，不要刻意复读]\n' +
-          items.map((item) => `- ${item.content}`).join('\n');
-      }
-      for (const turn of recent) {
-        history.push({ role: 'user', content: turn.user });
-        history.push({ role: 'assistant', content: turn.reply });
-      }
-    }
-
+    let shouldEvolve = false;
     this.inFlight++;
     try {
+      let systemContent = this.systemPrompt;
+      const history: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+      if (this.memory && m.group) {
+        const qVec = this.embeddingModel ? (await this.embed([prompt]))?.[0] : undefined;
+        const { items, recent } = this.memory.recall(m.group, prompt, { queryEmbedding: qVec });
+        if (items.length > 0) {
+          systemContent +=
+            '\n\n[本群近期记忆，仅供自然参考，不要刻意复读]\n' +
+            items.map((item) => `- ${item.content}`).join('\n');
+        }
+        for (const turn of recent) {
+          history.push({ role: 'user', content: turn.user });
+          history.push({ role: 'assistant', content: turn.reply });
+        }
+      }
+
       const result = await this.complete(
         [
           { role: 'system', content: systemContent },
@@ -268,12 +272,11 @@ export class Llm {
       if (!cleaned) {
         return { text: '刚刚没想好怎么接话，不如直接发「吃什么」开一局？' };
       }
-      if (result.finishReason === 'length' && !/[。！？!?…~～]$/.test(cleaned)) {
+      if (result.finishReason === 'length' && !cleaned.endsWith('…')) {
         cleaned = truncateChars(cleaned + '…', this.maxChars);
       }
       if (this.memory && m.group) {
-        const shouldEvolve = this.memory.recordTurn(m.group, prompt, cleaned, m.user);
-        if (shouldEvolve) void this.evolve(m.group);
+        shouldEvolve = this.memory.recordTurn(m.group, prompt, cleaned, m.user);
       }
       return { text: cleaned };
     } catch (e) {
@@ -281,6 +284,9 @@ export class Llm {
       return { text: '刚刚走神了，没听清，稍后再 @ 我试试。' };
     } finally {
       this.inFlight--;
+      if (shouldEvolve && m.group) {
+        void this.evolve(m.group);
+      }
     }
   }
 }

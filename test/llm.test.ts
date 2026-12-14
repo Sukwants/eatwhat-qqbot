@@ -206,3 +206,14 @@ test('LLM 并发上限保护与上游异常优雅降级', async () => {
   mode = 'empty';
   assert.match((await llm.reply(m('4'))).text, /吃什么/);
 });
+
+test('finish_reason 为 length 时即使以句号结尾也补省略号', async () => {
+  const c = llmConfig({ LLM_MAX_CHARS: 50 });
+  const llm = new Llm(c, async () =>
+    Response.json({
+      choices: [{ finish_reason: 'length', message: { content: '第一句说完了。' } }],
+    }),
+  );
+  const reply = await llm.reply({ id: '1', user: 'u1', group: 'g1', text: 'hi', chat: true });
+  assert.equal(reply.text, '第一句说完了。…');
+});

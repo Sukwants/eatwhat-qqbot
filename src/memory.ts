@@ -63,6 +63,22 @@ function bigrams(text: string): Set<string> {
   return set;
 }
 
+const NEGATION_RE = /不|没|别|勿|禁|忌|过敏|讨厌|拒绝|戒/;
+
+export function isDuplicateFact(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (NEGATION_RE.test(a) !== NEGATION_RE.test(b)) return false;
+  const setA = bigrams(a);
+  const setB = bigrams(b);
+  if (setA.size === 0 || setB.size === 0) return false;
+  let hits = 0;
+  for (const bg of setA) {
+    if (setB.has(bg)) hits++;
+  }
+  const union = setA.size + setB.size - hits;
+  return union > 0 && hits / union >= 0.85;
+}
+
 export function relevance(query: string, content: string): number {
   const q = bigrams(query);
   if (q.size === 0) return 0;
@@ -310,10 +326,8 @@ export class GroupMemory {
       } else if (op.type === 'add') {
         const rawVec = embeddings?.get(op.content);
         const vec = rawVec ? quantizeEmbedding(rawVec) : undefined;
-        // 仅用字面高度重合去重，不用纯向量相似度吞并（避免“不能吃辣”与“能吃辣”这类高余弦反义句被误合并）
-        const dup = Array.from(activeById.values()).find(
-          (m) => m.content === op.content || relevance(op.content, m.content) >= 0.85,
-        );
+        // 仅用对称 Jaccard 相似度 + 极性一致性去重，避免“能吃辣”与“不能吃辣”被误合并
+        const dup = Array.from(activeById.values()).find((m) => isDuplicateFact(op.content, m.content));
         if (dup) {
           dup.lastAccessedAt = now;
           dup.strength = Math.min(MAX_STRENGTH_DAYS, dup.strength * REINFORCE_FACTOR);
