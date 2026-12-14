@@ -32,6 +32,18 @@ function groupName(r: Room, id: string) {
   return clean(r.groups.find((g) => g.id === id)!.name);
 }
 
+// Approximate QQ's variable-width text in half-em units without relying on tabs.
+function padColumn(values: string[]) {
+  const widths = values.map((value) =>
+    Array.from(value.replace(/\p{Mark}/gu, '')).reduce((sum, char) => sum + (char <= '\x7f' ? 1 : 2), 0),
+  );
+  const max = Math.max(...widths);
+  return values.map((value, i) => {
+    const gap = max - widths[i];
+    return value + '　'.repeat(Math.floor(gap / 2)) + (gap % 2 ? '\u2002' : '');
+  });
+}
+
 export function card(r: Room, origin: string): Reply {
   const { code, drawState: d, members, resultRestaurant: result } = r;
   const locked = d.lockedGroupId;
@@ -62,19 +74,19 @@ export function card(r: Room, origin: string): Reply {
     if (d.exhausted) lines.push('本区已抽完，开启新一轮。');
   }
   if (d.relaxNotes.length) lines.push(clean(d.relaxNotes.join('、'), 96));
-  if (!members.some((m) => m.isHost)) lines.push('房主 ' + clean(r.hostUsername));
+  const names = padColumn(members.map((m) => clean(m.username, 16)));
+  const regions = padColumn(members.map((m) => clean(m.region, 10) || '—'));
   let shown = 0;
-  for (const m of members) {
+  for (const [i, m] of members.entries()) {
     const info = [
-      m.ready ? '✓' : '○',
-      clean(m.username, 16) + (m.isHost ? '（房主）' : ''),
-      clean(m.region, 10),
+      (m.ready ? '✓ ' : '○ ') + names[i],
+      regions[i],
+      m.blacklistCount && '拉黑 ' + m.blacklistCount,
       m.likes.length && '想吃 ' + clean(m.likes.join('、')),
       m.dislikes.length && '不吃 ' + clean(m.dislikes.join('、')),
-      m.blacklistCount && '拉黑 ' + m.blacklistCount,
       m.noExplore && '只去熟店',
-    ];
-    const line = info.filter(Boolean).join(' ');
+    ].filter(Boolean);
+    const line = info.join('　').trimEnd();
     if (lines.join('\n').length + line.length > 720) break;
     lines.push(line);
     shown++;

@@ -151,7 +151,7 @@ test('建房与宣传完全相同，按钮在单聊自动发送、群聊填入�
       inline.markdown.content.startsWith('**今天吃什么 · AB23 · 等待就绪**  \n就绪 0/1　候选 26/60'),
     );
     assert.doesNotMatch(inline.markdown.content, /已抽 0 次|点击|\/join AB23|房主可/);
-    assert.equal(inline.markdown.content.match(/房主/g)?.length, 1);
+    assert.doesNotMatch(inline.markdown.content, /（房主）/);
     assert.ok(inline.markdown.content.includes('　[房间详情]'));
     const tag = group ? 'qqbot-cmd-input' : 'qqbot-cmd-enter';
     assert.ok(inline.markdown.content.includes(`<${tag} text="${encodeURIComponent('/join AB23')}"`));
@@ -169,6 +169,29 @@ test('建房与宣传完全相同，按钮在单聊自动发送、群聊填入�
   assert.ok(!parseMessage({ op: 0, t: 'GROUP_MESSAGE_CREATE', d: {} }));
   assert.match((await f.say('/room O01I')).text, /4 位/);
   assert.match((await f.say('/room ABCD')).text, /找不到/);
+});
+
+test('成员昵称和地区用空格补齐，群聊消息不含制表符', async () => {
+  const r = sampleRoom();
+  const base = { ...r.members[0], ready: true, likes: [], blacklistCount: 2 };
+  r.members = [
+    { ...base, username: 'fwj', region: '重辣星人' },
+    { ...base, username: 'sgc', region: '哈基米', isHost: false, blacklistCount: 1 },
+    { ...base, username: 'yxr', region: 'Orz', isHost: false, dislikes: ['姑苏浇头面', '春禾苑'] },
+    { ...base, username: '小林', region: '上海', isHost: false, ready: false, blacklistCount: 0 },
+  ];
+  const reply = card(r, config.SITE_ORIGIN);
+  const expected = [
+    '✓ fwj\u2002　重辣星人　拉黑 2',
+    '✓ sgc\u2002　哈基米　　拉黑 1',
+    '✓ yxr\u2002　Orz　　\u2002　拉黑 2　不吃 姑苏浇头面、春禾苑',
+    '○ 小林　上海',
+  ];
+  assert.deepEqual(reply.text.split('\n').filter((s) => /^[✓○]/.test(s)), expected);
+  const f = fixture();
+  await f.bot.qq.send({ id: 'm', user: 'u', group: 'g', text: '/room' }, reply);
+  assert.ok(f.sent[0].body.markdown.content.includes(expected.join('  \n')));
+  assert.doesNotMatch(f.sent[0].body.markdown.content, /\t/);
 });
 
 test('大区操作紧随区域名，群聊显示短标签，私聊保留直接发送与版本校验', async () => {
