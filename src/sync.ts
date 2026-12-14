@@ -1,3 +1,4 @@
+import { Broadcasts } from './broadcast.ts';
 import type { Bot } from './bot.ts';
 import { listen, type Event } from './events.ts';
 import { Outbox } from './outbox.ts';
@@ -9,11 +10,13 @@ type Pending = { id: string; due: number; version: number };
 export class RoomSync {
   bot: Bot;
   outbox: Outbox;
+  broadcasts: Broadcasts;
   private running = false;
   private controller = new AbortController();
   constructor(bot: Bot) {
     this.bot = bot;
     this.outbox = new Outbox(bot.groups, bot.qq);
+    this.broadcasts = new Broadcasts(bot.groups, bot.site, this.outbox);
   }
 
   private schedule(id: string, version: number, delay: number) {
@@ -30,6 +33,7 @@ export class RoomSync {
       for (const g of groups.all()) if (g.binding) this.schedule(g.binding.roomId, 0, 0);
       return;
     }
+    this.broadcasts.receive(event);
     if (event.type === 'room.broadcast') return;
     for (const g of groups.all()) {
       const b = g.binding;
@@ -82,6 +86,7 @@ export class RoomSync {
     if (this.running) return;
     this.running = true;
     try {
+      await this.broadcasts.tick();
       const db = this.bot.store;
       for (const [key, job] of db.entries<Pending>('sync:')) {
         if (this.controller.signal.aborted) break;

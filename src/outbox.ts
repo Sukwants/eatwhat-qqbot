@@ -1,8 +1,10 @@
+import { eligible } from './broadcast.ts';
 import type { Groups } from './groups.ts';
 import type { QQ, Reply } from './qq.ts';
 import type { Store } from './store.ts';
 
 type Job = {
+  invitation?: string;
   group: string;
   roomId: string;
   version: number;
@@ -31,6 +33,46 @@ export class Outbox {
     this.db.set(key, job, job.expires);
   }
 
+  invitationKey(group: string, id: string) {
+    return 'push:invite:' + this.db.hash(group + ':' + id);
+  }
+
+  invite(group: string, roomId: string, code: string, reply: Reply, expires: number) {
+    const job: Job = {
+      group,
+      roomId,
+      invitation: code,
+      version: 0,
+      reply,
+      attempts: 0,
+      due: 0,
+      expires,
+    };
+    this.db.set(this.invitationKey(group, roomId), job, expires);
+  }
+
+  private async deliverInvitation(key: string, job: Job) {
+    const group = this.groups.get(job.group);
+    if (!eligible(group)) {
+      this.db.delete(key);
+      return;
+    }
+    if (!this.reserve(job.group, 2, Date.now())) return;
+    // An unacknowledged proactive POST may already have reached QQ. Never replay a card on timeout.
+    this.db.delete(key);
+    const result = await this.qq.push(job.group, job.reply).catch(() => 'failed');
+    if (result === 'removed') this.groups.remove(job.group);
+    if (result === 'limited' && ++job.attempts < 3) {
+      this.db.set(key, { ...job, due: Date.now() + 30000 }, job.expires);
+    }
+    const latest = this.groups.get(job.group);
+    if (result !== 'sent' || !latest || !eligible(latest) || !job.invitation) return;
+    latest.invite = { roomId: job.roomId, code: job.invitation, until: Date.now() + 60000 };
+    this.groups.save(latest);
+    const echo = await this.qq.push(job.group, { text: '吃什么' }).catch(() => 'failed');
+    if (echo === 'removed') this.groups.remove(job.group);
+  }
+
   // Persist rolling quotas so restarting does not reset them.
   private reserve(group: string, n: number, now: number) {
     const hash = this.db.hash(group);
@@ -57,7 +99,11 @@ export class Outbox {
     try {
       for (const [key, job] of this.db.entries<Job>('push:')) {
         const now = Date.now();
-        if (job.due > now) continue;
+        if (job.due > now || job.expires <= now || !this.db.get(key)) continue;
+        if (job.invitation) {
+          await this.deliverInvitation(key, job);
+          continue;
+        }
         const g = this.groups.get(job.group);
         if (!g || g.muted || g.binding?.roomId !== job.roomId || g.binding.version >= job.version) {
           this.db.delete(key);

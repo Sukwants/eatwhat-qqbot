@@ -100,7 +100,12 @@ export class Bot {
   private async groupRoom(group: string, token: string, key: string, reuse: boolean): Promise<Reply> {
     const g = this.groups.register(group);
     const binding = g.binding;
-    const code = reuse && binding?.code;
+    const invitation =
+      !binding && g.broadcast && !g.muted && g.invite && g.invite.until > Date.now()
+        ? g.invite
+        : undefined;
+    const target = binding ?? invitation;
+    const code = reuse && target?.code;
     if (code) {
       const room = await this.site.room(token, code).catch((e) => {
         if (e instanceof SiteError && ['ROOM_NOT_FOUND', 'ROOM_CLOSED'].includes(e.message)) return;
@@ -108,8 +113,8 @@ export class Bot {
       });
       if (
         room?.status === 'open' &&
-        (!room.roomId || binding.roomId === code || binding.roomId === room.roomId) &&
-        this.groups.present(g, room) !== false
+        (!room.roomId || target.roomId === code || target.roomId === room.roomId) &&
+        (invitation || this.groups.present(g, room) !== false)
       ) {
         const updated = room.viewer.joined
           ? room
