@@ -3,7 +3,7 @@ import { Groups } from './groups.ts';
 import type { Llm } from './llm.ts';
 import type { Message, QQ, Reply } from './qq.ts';
 import { card, handleRoom, help, roomCommands } from './rooms.ts';
-import { type Grant, Site, SiteError } from './site.ts';
+import { type Grant, type Room, Site, SiteError } from './site.ts';
 import type { Store } from './store.ts';
 
 const minute = 60000;
@@ -79,8 +79,11 @@ export class Bot {
 
   async ordered<T>(m: Message, work: () => Promise<T>): Promise<T> {
     const group = m.group;
-    if (!group || (m.text !== '吃什么' && m.text.toLowerCase() !== '/room')) return work();
+    if (!group || m.chat) return work();
+    return this.withGroup(group, work);
+  }
 
+  async withGroup<T>(group: string, work: () => Promise<T>): Promise<T> {
     // Serialize the lookup and mutation together, including explicit new rooms.
     const previous = this.groupQueues.get(group);
     const { promise: current, resolve: release } = Promise.withResolvers<void>();
@@ -95,14 +98,19 @@ export class Bot {
   }
 
   private async groupRoom(group: string, token: string, key: string, reuse: boolean): Promise<Reply> {
-    const binding = 'active-room:' + this.store.hash(group);
-    const code = reuse && this.store.get<string>(binding);
+    const g = this.groups.register(group);
+    const binding = g.binding;
+    const code = reuse && binding?.code;
     if (code) {
       const room = await this.site.room(token, code).catch((e) => {
         if (e instanceof SiteError && ['ROOM_NOT_FOUND', 'ROOM_CLOSED'].includes(e.message)) return;
         throw e;
       });
-      if (room?.status === 'open') {
+      if (
+        room?.status === 'open' &&
+        (!room.roomId || binding.roomId === code || binding.roomId === room.roomId) &&
+        this.groups.present(g, room) !== false
+      ) {
         const updated = room.viewer.joined
           ? room
           : await this.site.room(token, code, {
@@ -110,12 +118,26 @@ export class Bot {
               path: '/join',
               body: { ready: true, version: room.version },
             });
+        this.observe(group, updated, true);
         return { ...card(updated, this.site.config.SITE_ORIGIN), groupRoom: 'existing' };
       }
     }
     const created = await this.site.room(token, undefined, { key, path: '', body: {} });
-    this.store.set(binding, created.code, Date.now() + 60 * minute);
+    this.observe(group, created, true);
     return { ...card(created, this.site.config.SITE_ORIGIN), groupRoom: 'created' };
+  }
+
+  private observe(group: string, room: Room, bind: boolean) {
+    const g = this.groups.get(group);
+    if (!g) return;
+    const roomId = room.roomId ?? room.code;
+    if (!bind && g.binding?.roomId !== roomId && g.binding?.roomId !== room.code) return;
+    if (room.status === 'closed' || (!bind && this.groups.present(g, room) === false)) delete g.binding;
+    else {
+      g.binding = { code: room.code, roomId, version: room.version };
+      delete g.invite;
+    }
+    this.groups.save(g);
   }
 
   async dispatch(m: Message, key: string): Promise<Reply> {
@@ -172,7 +194,14 @@ export class Bot {
       }
       if (m.group && (meal || (cmd === '/room' && !arg)))
         return await this.groupRoom(m.group, grant.accessToken, key, !!meal);
-      return await handleRoom(this.site, grant.accessToken, key, parts);
+      return await handleRoom(this.site, grant.accessToken, key, parts, (room) => {
+        if (m.group)
+          this.observe(
+            m.group,
+            room,
+            cmd === '/join' && room.viewer.joined && !this.groups.get(m.group)?.binding,
+          );
+      });
     } catch (e) {
       if (e instanceof SiteError) {
         if (e.message === 'TOKEN_INVALID') {

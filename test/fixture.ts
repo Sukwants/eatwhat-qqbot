@@ -74,6 +74,15 @@ export function fixture(siteApiOrigin?: string) {
     const prefix = (siteApiOrigin ?? config.SITE_ORIGIN) + '/api/bot/v1';
     assert.ok(url.startsWith(prefix));
     const path = url.slice(prefix.length);
+    if (path === '/events')
+      return new Response(
+        new ReadableStream({
+          start(c) {
+            init?.signal?.addEventListener('abort', () => c.close(), { once: true });
+          },
+        }),
+        { headers: { 'content-type': 'text/event-stream' } },
+      );
     const key = headers.get('idempotency-key') ?? undefined;
     if (init?.method !== 'GET') assert.match(key!, /^[a-f0-9]{64}$/);
     assert.equal(headers.get('x-bot-secret'), config.SITE_SHARED_SECRET);

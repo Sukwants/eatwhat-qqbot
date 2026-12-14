@@ -173,10 +173,14 @@ export async function handleRoom(
   token: string,
   key: string,
   parts: string[],
+  observe?: (room: Room) => void,
 ): Promise<Reply> {
   const [cmd, raw, ...args] = parts;
   const code = raw?.toUpperCase();
-  const show = (r: Room) => card(r, site.config.SITE_ORIGIN);
+  const show = (r: Room) => {
+    observe?.(r);
+    return card(r, site.config.SITE_ORIGIN);
+  };
   if (cmd === '/room' && !raw)
     return show(await site.room(token, undefined, { key, path: '', body: {} }));
   if (!code || !codePattern.test(code)) return { text: `请输入 4 位房间号，例如 ${cmd} ABCD。` };
@@ -212,6 +216,7 @@ export async function handleRoom(
     const groupIds = selection(r, args[0]);
     if (!groupIds?.length) return { text: `请至少选一个有效编号。用 /area ${code} 查看列表。` };
     const updated = await change('/groups', { groupIds });
+    observe?.(updated);
     return updated.drawState.lockedGroupId || updated.resultRestaurant
       ? show(updated)
       : areaMenu(updated);
