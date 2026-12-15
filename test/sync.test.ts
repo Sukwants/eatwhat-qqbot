@@ -27,15 +27,15 @@ async function setup() {
   return { ...f, sync, update };
 }
 
-test('普通变更等待最后一次更新后五秒，只展示最新版本', async (t) => {
+test('普通变更每次事件重置 1.5 秒计时器，只展示最新版本', async (t) => {
   const f = await setup();
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   f.room.version++;
   f.update();
-  t.mock.timers.tick(4500);
+  t.mock.timers.tick(1400);
   f.room.version++;
   f.update();
-  t.mock.timers.tick(4999);
+  t.mock.timers.tick(1499);
   await f.sync.tick();
   await f.sync.outbox.drain();
   assert.equal(f.sent.length, 0);
@@ -44,6 +44,65 @@ test('普通变更等待最后一次更新后五秒，只展示最新版本', as
   await f.sync.outbox.drain();
   assert.equal(f.sent.length, 1);
   assert.equal(f.bot.groups.get('g1')?.binding?.version, 3);
+});
+
+test('抽区、抽店不等静默期，立即推送', async (t) => {
+  const f = await setup();
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  f.room.version++;
+  f.update('room.group_drawn');
+  await f.sync.tick();
+  await f.sync.outbox.drain();
+  assert.equal(f.sent.length, 1);
+  f.room.version++;
+  f.update('room.restaurant_drawn');
+  await f.sync.tick();
+  await f.sync.outbox.drain();
+  assert.equal(f.sent.length, 2);
+  assert.equal(f.bot.groups.get('g1')?.binding?.version, 3);
+});
+
+test('持续变更时静默期永不到来，五秒推送间隔补一次卡片', async (t) => {
+  const f = await setup();
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const start = Date.now();
+  f.room.version++;
+  f.update();
+  t.mock.timers.tick(1500);
+  await f.sync.tick();
+  await f.sync.outbox.drain();
+  assert.equal(f.sent.length, 1);
+  // 之后每 500ms 来一次事件，静默期永远差 1.5s 到不了，只能靠推送间隔兜底。
+  // 推送发生在 t=1500，所以间隔在 t=6500 到点。
+  for (let i = 0; i < 10; i++) {
+    t.mock.timers.tick(500);
+    f.room.version++;
+    f.update();
+    await f.sync.tick();
+    await f.sync.outbox.drain();
+    if (Date.now() - start < 6500) assert.equal(f.sent.length, 1, '五秒未到不应推送');
+  }
+  assert.equal(Date.now() - start, 6500);
+  assert.equal(f.sent.length, 2, '五秒到点应推送一次');
+});
+
+test('没有变更时不推送，五秒间隔不会自己触发', async (t) => {
+  const f = await setup();
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  f.room.version++;
+  f.update();
+  t.mock.timers.tick(1500);
+  await f.sync.tick();
+  await f.sync.outbox.drain();
+  assert.equal(f.sent.length, 1);
+  // 静置远超五秒，期间反复 tick，都不应再产生卡片。
+  for (let i = 0; i < 8; i++) {
+    t.mock.timers.tick(5000);
+    await f.sync.tick();
+    await f.sync.outbox.drain();
+  }
+  assert.equal(f.sent.length, 1);
+  assert.equal(f.store.entries('sync:').length, 0, '推送后不应留下待发任务');
 });
 
 test('抽区取消防抖，操作群不重复发，其他群立即同步；群内最后一人离开只解绑对应群', async () => {
