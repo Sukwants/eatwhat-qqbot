@@ -2,6 +2,8 @@ import type { Store } from './store.ts';
 import type { Bot } from './bot.ts';
 import type { Message, Reply } from './qq.ts';
 
+export const ROOM_CARD_DELAY_MS = 5000;
+
 type Job = { message: Message; expiry: number; reply?: Reply; attempts: number; due?: number };
 
 // A web update may arrive between the echo and the scheduled first card.
@@ -102,14 +104,14 @@ export class Inbox {
           });
         }
         if (m.text === '吃什么' && job.reply.groupRoom === 'created') {
-          job.due = Date.now() + 3000;
+          job.due = Date.now() + ROOM_CARD_DELAY_MS;
           db.transaction(() => {
             db.set(slot, key, job.expiry);
             db.set(k, job, job.expiry);
           });
           try {
             await this.bot.qq.send(m, { text: '吃什么' });
-            job.due = Date.now() + 3000;
+            job.due = Date.now() + ROOM_CARD_DELAY_MS;
             db.set(k, job, job.expiry);
           } catch {
             // Still deliver the room if the echo failed.

@@ -1,7 +1,7 @@
 import { Broadcasts } from './broadcast.ts';
 import type { Bot } from './bot.ts';
 import { listen, type Event } from './events.ts';
-import { refreshAnnouncement } from './inbox.ts';
+import { refreshAnnouncement, ROOM_CARD_DELAY_MS } from './inbox.ts';
 import { Outbox } from './outbox.ts';
 import { card } from './rooms.ts';
 import { SiteError } from './site.ts';
@@ -43,7 +43,7 @@ export class RoomSync {
         delete g.binding;
         groups.save(g);
       } else if (event.version > b.version) {
-        this.schedule(event.roomId, event.version, event.type === 'room.updated' ? 3000 : 0);
+        this.schedule(event.roomId, event.version, event.type === 'room.updated' ? ROOM_CARD_DELAY_MS : 0);
       }
     }
   }

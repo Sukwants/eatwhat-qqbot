@@ -159,11 +159,11 @@ test('无 @ 群消息仅响应吃什么，与 @ 事件按消息 ID 去重', asyn
     f.siteCalls.slice(-3).map((c) => c.path),
     ['/rooms', '/rooms/AB23', '/rooms/AB23/join'],
   );
-  await delay(3100);
+  await delay(5100);
   assert.equal(f.sent.length, 2);
 });
 
-test('发起人跟发不提前展示，三秒后按原消息序号 2 发送房间', async (t) => {
+test('发起人跟发不提前展示，五秒后按原消息序号 2 发送房间', async (t) => {
   const f = await setup(t);
   await f.bind('x');
   f.sent.length = 0;
@@ -174,7 +174,7 @@ test('发起人跟发不提前展示，三秒后按原消息序号 2 发送房�
   send(socket, { ...meal, s: 4, d: { ...meal.d, id: 'repeat' } });
   await waitFor(() => f.sent.length === 1);
   assert.equal(f.sent[0].body.content, '吃什么');
-  await delay(2500);
+  await delay(4500);
   assert.equal(f.sent.length, 1);
   await waitFor(() => f.sent.length === 2);
   assert.equal(f.sent[1].body.msg_seq, 2);

@@ -27,15 +27,15 @@ async function setup() {
   return { ...f, sync, update };
 }
 
-test('普通变更等待最后一次更新后三秒，只展示最新版本', async (t) => {
+test('普通变更等待最后一次更新后五秒，只展示最新版本', async (t) => {
   const f = await setup();
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   f.room.version++;
   f.update();
-  t.mock.timers.tick(2500);
+  t.mock.timers.tick(4500);
   f.room.version++;
   f.update();
-  t.mock.timers.tick(2999);
+  t.mock.timers.tick(4999);
   await f.sync.tick();
   await f.sync.outbox.drain();
   assert.equal(f.sent.length, 0);
