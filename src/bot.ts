@@ -3,7 +3,7 @@ import { Groups } from './groups.ts';
 import type { Llm } from './llm.ts';
 import type { Message, QQ, Reply } from './qq.ts';
 import { card, handleRoom, help, roomCommands } from './rooms.ts';
-import { type Grant, type Room, Site, SiteError } from './site.ts';
+import { codePattern, type Grant, type Room, Site, SiteError } from './site.ts';
 import type { Store } from './store.ts';
 
 const minute = 60000;
@@ -176,9 +176,9 @@ export class Bot {
         link: ['前往网站', this.site.config.SITE_ORIGIN],
       };
     const meal = m.group && m.text === '吃什么';
-    if (!meal && !roomCommands.has(cmd) && !['/status', '/login', '/logout', '/link'].includes(cmd))
+    if (!meal && !roomCommands.has(cmd) && !['/status', '/login', '/logout', '/link', '/web'].includes(cmd))
       return help;
-    if (m.group && ['/login', '/logout', '/status'].includes(cmd))
+    if (m.group && ['/login', '/logout', '/status', '/web'].includes(cmd))
       return { text: '账号操作仅限私聊，请私聊机器人发送 ' + cmd + '。' };
     if (m.group && cmd === '/link') return this.pairPrompt(m);
     if (cmd === '/link' && !arg) return { text: '尚未绑定网站账号时，请先私聊 /login。\n' + linkGuide };
@@ -210,6 +210,21 @@ export class Bot {
             };
       if (cmd === '/status')
         return { text: '已绑定。发送 /room 创建房间，或 /help 查看指令。\n' + linkGuide };
+      if (cmd === '/web') {
+        if (parts.length > 2) return { text: '用法：/web 或 /web 房间号（例如 /web AB23）。' };
+        let redirect: string | undefined;
+        if (arg) {
+          const code = arg.toUpperCase();
+          if (!codePattern.test(code))
+            return { text: '房间号格式无效，请发送 /web 或 /web 房间号（4 位字母数字）。' };
+          redirect = '/room/' + code;
+        }
+        const { link } = await this.site.webLogin(grant.accessToken, key, redirect);
+        return {
+          text: '一次性自动登录链接仅限本人使用，2 分钟内有效，请勿转发给他人。在 QQ 内置浏览器打开即可免密登录。',
+          link: [redirect ? '免密进房' : '免密登录网站', link],
+        };
+      }
       if (cmd === '/link') return await this.pair(m, arg ?? '', grant);
       if (cmd === '/logout') {
         await this.site.revoke(grant.accessToken, key);

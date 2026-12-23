@@ -109,6 +109,12 @@ export function fixture(siteApiOrigin?: string) {
     }
     assert.equal(headers.get('authorization'), 'Bearer ' + accessToken);
     if (path === '/revoke') return Response.json({ ok: true });
+    if (path === '/web-login') {
+      return Response.json({
+        loginUrl: (siteApiOrigin ?? config.SITE_ORIGIN) + '/bot/login/' + ticket,
+        expiresAt: expiry(),
+      });
+    }
     if (path === '/rooms' || path === '/rooms/AB23') return Response.json({ room });
     if (!path.startsWith('/rooms/AB23/')) return reject('ROOM_NOT_FOUND');
     if (body.version !== room.version) return reject('STALE_VERSION');

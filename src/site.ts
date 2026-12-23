@@ -166,6 +166,28 @@ export class Site {
     await this.request('POST', '/revoke', key, token, {});
   }
 
+  async webLogin(token: string, key: string, redirect?: string) {
+    const body = redirect ? { redirect } : {};
+    const data = await this.request('POST', '/web-login', key, token, body);
+    const { loginUrl, expiresAt } = z
+      .object({
+        loginUrl: z.url(),
+        expiresAt: z.iso.datetime(),
+      })
+      .parse(data);
+    const url = new URL(loginUrl);
+    if (
+      (url.origin !== this.config.SITE_ORIGIN && url.origin !== this.config.SITE_API_ORIGIN) ||
+      url.username ||
+      url.password ||
+      !/^\/bot\/login\/[a-zA-Z0-9_-]{32,128}$/.test(url.pathname) ||
+      url.search ||
+      url.hash
+    )
+      throw new SiteError('UNSAFE_LINK');
+    return { link: this.config.SITE_ORIGIN + url.pathname, expiry: Date.parse(expiresAt) };
+  }
+
   async pollAuthorization(state: string): Promise<PollResult> {
     GrantSchema.shape.state.parse(state);
     return PollSchema.parse(await this.request('GET', '/authorizations/' + state));

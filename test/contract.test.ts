@@ -103,3 +103,46 @@ test('站点拒绝并发写入时不重试抽取，不展示站点返回的原�
   assert.ok(!reply.text.includes(accessToken));
   assert.equal(writes, 1);
 });
+
+test('私聊 /web 生成一次性免密登录链接，群聊禁止并校验链接安全性', async (t) => {
+  const local = 'http://127.0.0.1:3000';
+  const f = fixture(local);
+  t.after(() => f.store.db.close());
+
+  // 未绑定时提示 /login
+  assert.match((await f.say('/web')).text, /\/login/);
+
+  await f.bind();
+
+  // 群聊严禁签发个人免登链接
+  const groupReply = await f.group('/web');
+  assert.match(groupReply.text, /仅限私聊/);
+  assert.equal(groupReply.link, undefined);
+  assert.equal(
+    f.siteCalls.some((c) => c.path === '/web-login'),
+    false,
+  );
+
+  // 私聊 /web 返回公网免登链接（即使 SITE_API_ORIGIN 为本机地址）
+  const homeReply = await f.say('/web');
+  assert.equal(homeReply.link?.[1], config.SITE_ORIGIN + '/bot/login/' + ticket);
+  assert.deepEqual(f.siteCalls.at(-1)?.body, {});
+
+  // 私聊 /web ab23 携带归一化房间重定向路径
+  const roomReply = await f.say('/web ab23');
+  assert.equal(roomReply.link?.[1], config.SITE_ORIGIN + '/bot/login/' + ticket);
+  assert.deepEqual(f.siteCalls.at(-1)?.body, { redirect: '/room/AB23' });
+
+  // 非法房间号或多余参数被拦截
+  assert.match((await f.say('/web INVALID')).text, /房间号格式无效/);
+  assert.match((await f.say('/web AB23 extra')).text, /用法/);
+
+  // Site.webLogin 拒绝不安全链接
+  const unsafeSite = new Site(config, async () =>
+    Response.json({
+      loginUrl: 'https://evil.example/bot/login/' + ticket,
+      expiresAt: expiry(),
+    }),
+  );
+  await assert.rejects(unsafeSite.webLogin(accessToken, 'a'.repeat(64)), /UNSAFE_LINK/);
+});
